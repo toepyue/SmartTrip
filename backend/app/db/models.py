@@ -1,6 +1,6 @@
 """ORM 数据模型（P2 负责实现）。
 
-按 docs/04_architecture_and_api_contracts.md 第 2 节定义的六张表：
+按 docs/03-data-and-api-contracts.md 第 2 节定义的七张表：
   1. trips                   行程主表
   2. trip_input_versions     版本化用户输入
   3. evidence_snapshots      证据快照

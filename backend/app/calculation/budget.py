@@ -14,5 +14,5 @@ from app.calculation.schemas import CalculateBudgetRequest, CalculateBudgetRespo
 
 
 def calculate_budget(request: CalculateBudgetRequest) -> CalculateBudgetResponse:
-    """P1 待实现：见 docs/04 第 3.1 节与测试 test_calculation_contracts.py。"""
+    """P1 待实现：见 docs/03-data-and-api-contracts.md 第 3.1 节与测试 test_calculation_contracts.py。"""
     raise NotImplementedError("calculate_budget 待 P1 实现")

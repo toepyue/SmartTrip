@@ -1,6 +1,6 @@
 # CLAUDE.md — SmartTrip 项目上下文与 Vibe Coding 规范
 
-本文件为 Claude 在开发 **SmartTrip**（系统分析与设计 第10组）时必须遵守的权威开发指南。在修改架构、数据模型或核心业务逻辑前，请务必先阅读 `docs/03_smarttrip_srs.md` 与 `docs/04_architecture_and_api_contracts.md`。
+本文件为 Claude 在开发 **SmartTrip**（系统分析与设计 第10组）时必须遵守的权威开发指南。在修改架构、数据模型或核心业务逻辑前，请务必先阅读 `docs/srs.md` 与 `docs/03-data-and-api-contracts.md`。
 
 ---
 
@@ -54,6 +54,6 @@
 
 ## 5. 推荐的 Claude 协作开发流程
 
-1. **先读文档再写代码：** 动手前先查阅 `docs/04_architecture_and_api_contracts.md` 中的精确数据结构与接口定义。
-2. **自底向上分阶段推进：** 严格遵循 `docs/05_vibe_coding_roadmap.md` 的 4 个里程碑（M1 计算 API 与 Fixtures → M2 行程管理与确定性规划器 → M3 重规划/原子接受/导出/模拟回执 → M4 可选 LLM 接入与质量门禁）。
+1. **先读文档再写代码：** 动手前先查阅 `docs/03-data-and-api-contracts.md` 中的精确数据结构与接口定义；分工见 `docs/04-team-responsibilities.md`，任务与检查点见 `docs/05-development-plan.md`。
+2. **按开发计划推进：** 遵循 `docs/05-development-plan.md` 的里程碑（M1 计算内核与夹具 → M2 行程管理与确定性规划器 → M3 重规划/接受/导出 → M4 可选 LLM 与质量门禁）。进度落后时按文档中的裁剪规则降范围，不要全组硬扛。
 3. **每完成一个里程碑立即验收：** 运行 `pytest` 并验证对应的 `AT-01` ~ `AT-12` 验收用例，全部通过后再进入下一阶段。

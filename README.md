@@ -30,7 +30,7 @@ npm run build   # 生产构建
 ## 目录结构
 
 ```
-docs/       设计文档（SRS、架构与 API 契约、分阶段路线图）
+docs/       项目文档（入口：docs/README.md；SRS、契约、分工、开发计划、风险、验收）
 backend/    FastAPI 后端（calculation 计算内核 / adapters 夹具 / agent 编排 / api 路由）
 frontend/   React 前端（四个核心页面）
 CLAUDE.md   开发规范与硬性业务规则（动手前必读）
@@ -47,5 +47,5 @@ CLAUDE.md   开发规范与硬性业务规则（动手前必读）
 
 **契约文件（全组唯一交集，改动需同步）：**
 1. `backend/app/calculation/schemas.py` — 计算 API 输入输出契约
-2. `docs/04_architecture_and_api_contracts.md` 第 4 节 — REST 接口契约
+2. `docs/03-data-and-api-contracts.md` 第 4 节 + `frontend/src/types/smarttrip.ts` — REST 接口契约
 3. `backend/app/adapters/fixtures/tokyo.json` — 演示数据集
