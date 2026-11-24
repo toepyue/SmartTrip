@@ -1,4 +1,4 @@
-"""TripState 与 RunEnvelope 计数器（P3 负责）。
+"""TripState 与 RunEnvelope 计数器（P1 负责）。
 
 维护单次运行的状态、调用计数（外部/模型）、修复次数、成本与工具日志，
 用于在编排器每个步骤强制校验运行边界（SRS 5.5）。

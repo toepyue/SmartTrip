@@ -1,6 +1,6 @@
 # SmartTrip 协作指南
 
-四人按[分工](docs/04-team-responsibilities.md)各自主负责一个模块，用短期分支提交后合入 `main`。模块负责人见分工文档，任务与检查点见[开发计划](docs/05-development-plan.md)。
+谢智行作为项目经理维护进度和验收标准。唐独彪、孙琮贺、王华川按[团队分工](docs/04-team-responsibilities.md)开发和测试各自的模块，通过短期分支提交后合入 `main`。每个里程碑由开发负责人提交测试结果与演示证据，谢智行按[开发计划](docs/05-development-plan.md)记录验收结论并跟进未通过项。
 
 ## 为什么不用 GitHub Issue 分配
 

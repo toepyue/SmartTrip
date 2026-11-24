@@ -1,7 +1,6 @@
 """FastAPI 入口。
 
-打地基阶段只挂载健康检查；各业务路由（trips / planning / calculation /
-versions / simulation）由 P3 负责填充并在下方 include。
+当前仅挂载健康检查。孙琮贺（P2）维护健康检查，并在各业务路由就绪后将其挂载到应用。
 """
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -26,7 +25,7 @@ def health() -> dict[str, str]:
     return {"status": "ok", "service": "smarttrip", "version": app.version}
 
 
-# 待 P3 挂载（实现后取消注释并 include 对应 router）：
+# 各模块实现路由后，由 P2 在此挂载对应 router。
 # from app.api.trips import router as trips_router
 # from app.api.planning import router as planning_router
 # from app.api.calculation import router as calculation_router

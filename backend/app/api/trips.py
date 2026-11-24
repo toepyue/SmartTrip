@@ -1,4 +1,4 @@
-"""行程 CRUD 路由（P3 负责，UC-01/02/11）。
+"""行程 CRUD 路由（P2 负责，UC-01/02/11）。
 
 - POST   /api/v1/trips                      创建行程 + 解析自然语言目标
 - POST   /api/v1/trips/{id}/inputs/confirm  确认并保存输入版本

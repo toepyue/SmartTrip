@@ -16,9 +16,9 @@
 | [项目概述](00-project-brief.md) | 项目简介、目标用户、使用流程、范围与工程决策 |
 | [用户角色与用例](01-users-and-use-cases.md) | 角色、12 个用例与验收方向 |
 | [技术架构](02-architecture.md) | 模块边界、数据流、运行边界与技术栈 |
-| [四人开发分工](04-team-responsibilities.md) | GitHub 账号、模块维护责任、接口与各自负责的测试 |
+| [团队分工](04-team-responsibilities.md) | 项目经理的进度与验收职责、三名开发成员负责的模块、接口与测试 |
 | [开发计划](05-development-plan.md) | 四个里程碑、检查点与需求裁剪规则 |
 | [风险清单](06-risk-register.md) | 风险、触发信号、应对方式与责任人 |
-| [用户故事与验收标准](08-user-stories-and-acceptance.md) | Given/When/Then 形式的可测试验收条件 |
+| [用例验收对照表](01-users-and-use-cases.md#用例清单全部为-must) | UC-01～12 的验收条件及对应 AT 编号 |
 
 > 约定：文档只记录真实发生的状态。未配置的东西写"未配置"，未验证的指标写"待实测"，不把计划写成事实。界面与演示均为英文。

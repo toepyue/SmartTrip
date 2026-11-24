@@ -1,4 +1,4 @@
-"""规划运行路由（P3 负责，UC-03/04/07/12）。
+"""规划运行路由（P1 负责，UC-03/04/07/12）。
 
 - GET  /api/v1/trips/{id}/options                搜索候选选项（最多 3 个/类）
 - POST /api/v1/trips/{id}/runs/generate          启动生成运行
