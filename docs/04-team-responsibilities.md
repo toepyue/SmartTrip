@@ -2,8 +2,8 @@
 
 | 成员 | GitHub 账号 | 主要维护方向 |
 |---|---|---|
-| 1 · 谢智行 | `@待填` | 数据、夹具与验收测试 |
-| 2 · 孙琮贺 | `@待填` | 编排、REST 接口与导出 |
+| 1 · 孙琮贺 | `@待填` | 数据、夹具与验收测试 |
+| 2 · 谢智行 | `@待填` | 编排、REST 接口与导出 |
 | 3 · 唐独彪 | `@toepyue` | 计算内核与契约测试 |
 | 4 · 王华川 | `@待填` | 前端与交互 |
 
@@ -13,8 +13,8 @@
 
 | 成员 | 主要模块与编码任务 | 代码交付 | 与其他模块的接口 | 自己负责的测试 |
 |---|---|---|---|---|
-| 1 谢智行 | 七张数据表、ORM 模型、五类夹具适配器、受控时钟、东京演示数据 | `backend/app/db/`、`backend/app/adapters/`（含 `fixtures/tokyo.json`）、`backend/tests/test_fixtures.py` | 向 2 和 3 提供带证据元数据（`source_id`/`observed_at`/`expires_at`/`mode`）的只读数据；不实现业务规则 | 夹具读回精确值（`T-12=1800`、`H-07=1800`、`R-09=45`）；TTL 过期判定；授权撤销后不再返回忙碌时段；删除行程级联清理 |
-| 2 孙琮贺 | 有界编排器、确定性演示规划器、14 个 REST 路由、会话隔离、HTML/ICS 导出、模拟回执 | `backend/app/agent/`、`backend/app/api/`、`backend/app/services/` | 调 3 的计算接口和 1 的适配器；向 4 提供 REST 契约；不修改计算逻辑，不直接访问夹具文件 | Run Envelope 限额（12/4/2/90s）；停止后丢弃迟到结果；单行程仅 1 个活跃运行；跨会话访问 403/404；重复接受幂等 |
+| 1 孙琮贺 | 七张数据表、ORM 模型、五类夹具适配器、受控时钟、东京演示数据 | `backend/app/db/`、`backend/app/adapters/`（含 `fixtures/tokyo.json`）、`backend/tests/test_fixtures.py` | 向 2 和 3 提供带证据元数据（`source_id`/`observed_at`/`expires_at`/`mode`）的只读数据；不实现业务规则 | 夹具读回精确值（`T-12=1800`、`H-07=1800`、`R-09=45`）；TTL 过期判定；授权撤销后不再返回忙碌时段；删除行程级联清理 |
+| 2 谢智行 | 有界编排器、确定性演示规划器、14 个 REST 路由、会话隔离、HTML/ICS 导出、模拟回执 | `backend/app/agent/`、`backend/app/api/`、`backend/app/services/` | 调 3 的计算接口和 1 的适配器；向 4 提供 REST 契约；不修改计算逻辑，不直接访问夹具文件 | Run Envelope 限额（12/4/2/90s）；停止后丢弃迟到结果；单行程仅 1 个活跃运行；跨会话访问 403/404；重复接受幂等 |
 | 3 唐独彪 | `calculate_budget`、`check_schedule`、`validate_itinerary` 三个纯函数及契约测试 | `backend/app/calculation/`、`backend/tests/test_calculation_contracts.py` | 接收 2 传入的请求模型，返回强类型结果；被 2 通过 `/api/v1/calculation/*` 暴露；不访问数据库与网络 | AT-05 金额 4800/余量 200；09:40 + 45m + 15m 赶不上 10:00；缺汇率返回 `UNKNOWN_FX` 而非 0；同输入同 `input_hash`；跨时区按 UTC 比较 |
 | 4 王华川 | 四个页面、证据抽屉、校验横幅、运行进度条、API 客户端与共享类型 | `frontend/src/` 全部 | 只依赖 REST 契约与 `types/smarttrip.ts`；用 mock 数据即可开发，不等后端 | UI-01 字段级报错；UI-02 时间轴与 `LOCKED` 徽章；UI-03 并排差异（+150 / −100 / 净增 +50）；UI-04 未勾选时确认按钮禁用 |
 
@@ -22,8 +22,8 @@
 
 | 成员 | 必须能做到 | 本轮不要求 |
 |---|---|---|
-| 1 谢智行 | 用脚本读取 `tokyo.json`，返回带 `source_id` 与过期时间的交通/住宿/路线/汇率候选；七张表能建表并读写一条记录 | 真实日历 OAuth、天气接口、数据迁移工具 |
-| 2 孙琮贺 | `/health` 可用；`POST /api/v1/trips` 能创建并返回结构化字段；编排器用 stub 适配器跑完一次"生成→校验"并记录调用次数 | 完整 14 个路由、ICS 导出、LLM 规划器 |
+| 1 孙琮贺 | 用脚本读取 `tokyo.json`，返回带 `source_id` 与过期时间的交通/住宿/路线/汇率候选；七张表能建表并读写一条记录 | 真实日历 OAuth、天气接口、数据迁移工具 |
+| 2 谢智行 | `/health` 可用；`POST /api/v1/trips` 能创建并返回结构化字段；编排器用 stub 适配器跑完一次"生成→校验"并记录调用次数 | 完整 14 个路由、ICS 导出、LLM 规划器 |
 | 3 唐独彪 | 三个函数实现完毕，契约测试 4 条全部转绿 | 性能压测、更多币种与边界组合 |
 | 4 王华川 | 五个路由可切换；UI-01 表单可输入并做本地校验；UI-02 用固定 mock 数据渲染出时间轴与预算明细 | 真实接口联调、无障碍全面达标、移动端适配 |
 
@@ -36,9 +36,9 @@ M1 结束时四个模块应当**互不阻塞**：前端用 mock 页面，后端�
 
 | 契约 | 文件 | 改动方式 |
 |---|---|---|
-| 计算接口 | `backend/app/calculation/schemas.py` | 唐独彪主改，孙琮贺与王华川必须确认后才能合并 |
-| 数据与 REST | `docs/03-data-and-api-contracts.md` + `frontend/src/types/smarttrip.ts` | 孙琮贺主改，王华川同步类型，同一 PR 内完成 |
-| 演示数据 | `backend/app/adapters/fixtures/tokyo.json` | 谢智行主改，改动需在站会说明（验收测试依赖精确值） |
+| 计算接口 | `backend/app/calculation/schemas.py` | 唐独彪主改，谢智行与王华川必须确认后才能合并 |
+| 数据与 REST | `docs/03-data-and-api-contracts.md` + `frontend/src/types/smarttrip.ts` | 谢智行主改，王华川同步类型，同一 PR 内完成 |
+| 演示数据 | `backend/app/adapters/fixtures/tokyo.json` | 孙琮贺主改，改动需在站会说明（验收测试依赖精确值） |
 
 违反契约纪律的典型后果：前端按旧字段开发、验收测试对不上数字、联调时才发现两边理解不同。**宁可改契约走一次评审，也不要在各自分支里私自扩展字段。**
 
