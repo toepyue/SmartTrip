@@ -1,6 +1,8 @@
 # SmartTrip 系统架构、数据库设计与 API 契约
 
-本工程文档将 `docs/03_smarttrip_srs.md` 中的需求转化为可直接落地的目录结构、SQLite 表结构、计算 API 契约、REST 接口列表与东京演示 Fixture 数据，供 Vibe Coding 直接参考。
+本工程文档将 [`docs/srs.md`](srs.md) 中的需求转化为可直接落地的目录结构、SQLite 表结构、计算 API 契约、REST 接口列表与东京演示 Fixture 数据。
+
+> **契约基线**：本文档与 `backend/app/calculation/schemas.py`、`frontend/src/types/smarttrip.ts`、`backend/app/adapters/fixtures/tokyo.json` 共同构成全组唯一交集，改动须按 [CONTRIBUTING.md](../CONTRIBUTING.md) 的规定通知使用方。后端启动后 `GET /openapi.json` 是可直接调用的可执行版本。
 
 ---
 
