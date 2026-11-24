@@ -4,7 +4,6 @@
 
 ## 为什么不用 GitHub Issue 分配
 
-
 - **模块边界清晰**：三份契约文件（`schemas.py`、`smarttrip.ts`、`tokyo.json`）已经把每个人的输入输出界定清楚，不需要 Issue 来反复对齐任务。
 - **任务稳定**：12 个用例在 SRS 中一次定稿，不随开发频繁增删，分工表 + 开发计划足够跟踪。
 - **重流程收益低**：维护 Issue 的编号、关联、状态会消耗本可用在实现上的时间。
@@ -48,10 +47,16 @@ git push -u origin HEAD
 - 使用 **Squash and merge** 保持主线性；合并后删除任务分支。
 - 主干保护与 CI **当前尚未配置**。在此之前，上述两条命令就是门禁，由合并人确认执行结果，不写"应该能过"。
 
+## 本地环境与依赖
+
+- 前端统一使用 **pnpm** 安装依赖（`pnpm install`），不要混用 npm 或 yarn。
+- 仓库只保留 `pnpm-lock.yaml`；`package-lock.json`、`yarn.lock` 不要提交，避免多套包管理器产生的锁文件相互冲突。
+- 后端统一使用 `backend/.venv` 虚拟环境，依赖版本以 `pyproject.toml` 为准。
+
 ## 不要提交的东西
 
 - `.env`、密钥、令牌、真实个人信息；只用 `tokyo.json` 这类合成演示数据。
-- `node_modules/`、`.venv/`、`dist/`、`*.db`、`.DS_Store`（已在 `.gitignore` 中）。
+- `node_modules/`、`.venv/`、`dist/`、`*.db`、`.DS_Store`、`package-lock.json`、`yarn.lock`（已在 `.gitignore` 中）。
 - 与本分支无关的格式化改动，避免评审噪声。
 
 ## 文档同步

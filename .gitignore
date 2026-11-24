@@ -24,6 +24,9 @@ node_modules/
 dist/
 dist-ssr/
 *.local
+# 统一使用 pnpm，忽略其他包管理器生成的锁文件
+package-lock.json
+yarn.lock
 
 # ---- Env / secrets ----
 .env
