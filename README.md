@@ -1,0 +1,51 @@
+# SmartTrip
+
+一个旅行规划智能体（Agent）：在预算、时间、固定日程与偏好约束下，生成、确定性校验并安全重规划"有据可查（evidence-backed）"的行程，同时始终将决策权保留在用户手中。
+
+> 系统分析与设计 · 第 10 组
+> 成员：谢智行 · 孙琮贺 · 唐独彪 · 王华川
+
+## 快速开始
+
+### 后端（FastAPI + SQLite + pytest）
+
+```bash
+cd backend
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -e ".[dev]"
+pytest          # 跑测试
+uvicorn app.main:app --reload   # 启动，访问 http://127.0.0.1:8000/health
+```
+
+### 前端（Vite + React + TS + Tailwind）
+
+```bash
+cd frontend
+npm install
+npm run dev     # 开发服务器 http://localhost:5173
+npm run build   # 生产构建
+```
+
+## 目录结构
+
+```
+docs/       设计文档（SRS、架构与 API 契约、分阶段路线图）
+backend/    FastAPI 后端（calculation 计算内核 / adapters 夹具 / agent 编排 / api 路由）
+frontend/   React 前端（四个核心页面）
+CLAUDE.md   开发规范与硬性业务规则（动手前必读）
+```
+
+## 分工（契约解耦，可并行）
+
+| 成员 | 模块 | 说明 |
+|---|---|---|
+| 唐独彪 | P1 计算内核 | `calculation/` 三个确定性接口 + 契约测试 |
+| 谢智行 | P2 数据与证据 | `db/` 六张表 + `adapters/` 夹具适配器 |
+| 孙琮贺 | P3 编排与接口 | `agent/` 确定性规划器 + `api/` REST 路由 |
+| 王华川 | P4 前端 | `frontend/` 四个页面 + API client |
+
+**契约文件（全组唯一交集，改动需同步）：**
+1. `backend/app/calculation/schemas.py` — 计算 API 输入输出契约
+2. `docs/04_architecture_and_api_contracts.md` 第 4 节 — REST 接口契约
+3. `backend/app/adapters/fixtures/tokyo.json` — 演示数据集
