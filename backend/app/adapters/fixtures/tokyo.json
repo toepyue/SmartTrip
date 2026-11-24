@@ -1,0 +1,111 @@
+{
+  "meta": {
+    "name": "Tokyo business trip demo",
+    "mode": "MOCK",
+    "origin": "Shanghai",
+    "destination": "Tokyo",
+    "timezone": "Asia/Tokyo",
+    "start_date": "2026-11-16",
+    "end_date": "2026-11-18",
+    "budget_amount": "5000.00",
+    "budget_currency": "CNY",
+    "observed_at_baseline": "2026-11-16T00:00:00Z"
+  },
+  "fixed_events": [
+    {
+      "id": "E-01",
+      "title": "Meeting at Tokyo office",
+      "location": "Tokyo office",
+      "start_utc": "2026-11-17T01:00:00Z",
+      "end_utc": "2026-11-17T02:00:00Z",
+      "tz": "Asia/Tokyo",
+      "locked": true
+    }
+  ],
+  "transport": [
+    {
+      "source_id": "T-12",
+      "kind": "flight",
+      "price": "1800.00",
+      "currency": "CNY",
+      "round_trip": true,
+      "note": "首日 12:30 出发 / 16:30 抵达（demo 主选）"
+    },
+    {
+      "source_id": "T-15",
+      "kind": "flight",
+      "price": "2200.00",
+      "currency": "CNY",
+      "round_trip": true,
+      "note": "早班抵达（备选，更贵）"
+    },
+    {
+      "source_id": "T-99",
+      "kind": "flight",
+      "price": "1800.00",
+      "currency": "CNY",
+      "round_trip": true,
+      "note": "会议当日 09:40 抵达，专用于 AT-05 换乘失败用例"
+    }
+  ],
+  "lodging": [
+    {
+      "source_id": "H-07",
+      "price_per_night": "900.00",
+      "nights": 2,
+      "total": "1800.00",
+      "currency": "CNY",
+      "commute_to_office_min": 45,
+      "local_transport_total": "300.00",
+      "note": "通勤 45 分钟、市内交通总计 300（demo 基准）"
+    },
+    {
+      "source_id": "H-09",
+      "price_per_night": "975.00",
+      "nights": 2,
+      "total": "1950.00",
+      "currency": "CNY",
+      "commute_to_office_min": 20,
+      "local_transport_total": "200.00",
+      "note": "更近更贵：酒店 +150、市内交通 -100，净增 +50（AT-07/UI-03）"
+    }
+  ],
+  "routes": [
+    {
+      "source_id": "R-04",
+      "from": "Airport",
+      "to": "H-07",
+      "duration_min": 60
+    },
+    {
+      "source_id": "R-08",
+      "from": "H-09",
+      "to": "Tokyo office",
+      "duration_min": 20
+    },
+    {
+      "source_id": "R-09",
+      "from": "H-07",
+      "to": "Tokyo office",
+      "duration_min": 45
+    }
+  ],
+  "fx_rates": [
+    {
+      "source_id": "FX-01",
+      "from": "CNY",
+      "to": "CNY",
+      "rate": "1.0"
+    },
+    {
+      "source_id": "FX-01",
+      "from": "JPY",
+      "to": "CNY",
+      "rate": "0.048"
+    }
+  ],
+  "budget_defaults": {
+    "meals": { "amount": "600.00", "currency": "CNY" },
+    "contingency": { "amount": "300.00", "currency": "CNY" }
+  }
+}
