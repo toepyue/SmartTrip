@@ -7,12 +7,12 @@
 | 层 | 目录 | 负责模块 | 职责 | 不允许做的事 |
 |---|---|---|---|---|
 | 前端 | `frontend/src/` | 王华川 | 四个页面、证据展示、版本对比、确认交互 | 不算金额、不判断时间冲突、不信任前端传入的"已授权" |
-| REST 接口 | `backend/app/api/` | 孙琮贺 | 14 个路由、会话归属权校验、请求校验 | 不在路由里写业务算法 |
-| 编排 | `backend/app/agent/` | 孙琮贺 | 有界 ReAct 循环、确定性演示规划器、运行状态机 | 不自行放宽约束、不编造选项 ID |
+| REST 接口 | `backend/app/api/` | 谢智行 | 14 个路由、会话归属权校验、请求校验 | 不在路由里写业务算法 |
+| 编排 | `backend/app/agent/` | 谢智行 | 有界 ReAct 循环、确定性演示规划器、运行状态机 | 不自行放宽约束、不编造选项 ID |
 | 计算内核 | `backend/app/calculation/` | 唐独彪 | 预算/日程/综合校验，纯函数、确定性 | 不访问数据库、不调外部服务、不用 float |
-| 适配器 | `backend/app/adapters/` | 谢智行 | 夹具读取、证据溯源、TTL、受控时钟 | 不返回无来源的数据；MVP 不写任何外部系统 |
-| 数据 | `backend/app/db/` | 谢智行 | SQLite 七张表、ORM 模型 | 不承载业务规则 |
-| 服务 | `backend/app/services/` | 孙琮贺 | HTML/ICS 导出、LLM 前脱敏 | 导出不写外部日历；未经授权不外发数据 |
+| 适配器 | `backend/app/adapters/` | 孙琮贺 | 夹具读取、证据溯源、TTL、受控时钟 | 不返回无来源的数据；MVP 不写任何外部系统 |
+| 数据 | `backend/app/db/` | 孙琮贺 | SQLite 七张表、ORM 模型 | 不承载业务规则 |
+| 服务 | `backend/app/services/` | 谢智行 | HTML/ICS 导出、LLM 前脱敏 | 导出不写外部日历；未经授权不外发数据 |
 
 ## 数据流
 
