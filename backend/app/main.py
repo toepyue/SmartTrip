@@ -26,8 +26,11 @@ def health() -> dict[str, str]:
 
 
 # 各模块实现路由后，由 P2 在此挂载对应 router。
+# 计算路由由 P1 实现并先行挂载，供计算契约与前端联调使用。
+from app.api.calculation import router as calculation_router
+
+app.include_router(calculation_router)
 # from app.api.trips import router as trips_router
 # from app.api.planning import router as planning_router
-# from app.api.calculation import router as calculation_router
 # from app.api.versions import router as versions_router
 # from app.api.simulation import router as simulation_router
