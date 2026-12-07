@@ -36,7 +36,7 @@ class BudgetLine(BaseModel):
     item_id: str
     category: str  # transport | lodging | local | meals | contingency | ...
     quantity: int = Field(ge=0)
-    unit_price: str
+    unit_price: str | None  # 必传但可显式 null（null -> MISSING_PRICE）
     currency: str
     evidence_id: str
 

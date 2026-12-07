@@ -1,6 +1,9 @@
 """Agent 编排层（P1 负责）。
 
-有界 ReAct 编排器 + 确定性演示规划器（无需 LLM）+ 可选 LLM 规划器。
-强制执行 Run Envelope：单次运行 <=12 次外部调用 / <=4 次模型调用 /
-<=2 次修复 / 90s 超时 / 成本 <= USD 0.10。
+有界状态机编排 + 确定性演示规划器 + 可选 LLM + 运行限额与降级。
 """
+from app.agent.deterministic_planner import DeterministicPlanner
+from app.agent.orchestrator import AgentOrchestrator, RunEnvelopeExceeded
+from app.agent.state import Run, RunStatus
+
+__all__ = ["DeterministicPlanner", "AgentOrchestrator", "RunEnvelopeExceeded", "Run", "RunStatus"]

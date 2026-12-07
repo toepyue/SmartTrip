@@ -1,5 +1,160 @@
-"""TripState 与 RunEnvelope 计数器（P1 负责）。
+"""Agent 运行状态与交接契约模型（P1 负责）。
 
-维护单次运行的状态、调用计数（外部/模型）、修复次数、成本与工具日志，
-用于在编排器每个步骤强制校验运行边界（SRS 5.5）。
+集中定义 P1 编排层与 P2/P4 之间交接的数据形状：
+  - Run：运行状态（docs/09「启动、轮询与前端调用」的固定响应形状）
+  - ConfirmedInput / DemoOptions / Draft：孙→唐、唐→王的交接对象
+
+金额/汇率用十进制字符串，时间戳用 UTC ISO8601，当地日期用 YYYY-MM-DD。
 """
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from app.calculation.schemas import ValidateItineraryResponse
+
+# ---- 运行状态 ----
+
+RunStatus = Literal["Queued", "Running", "Completed", "Needs attention", "Failed", "Canceled"]
+PlannerMode = Literal["deterministic_demo", "llm_react"]
+
+
+class Run(BaseModel):
+    """docs/09 规定的 Run 固定响应形状，所有键必返。"""
+
+    run_id: str
+    trip_id: str
+    input_version_id: str
+    status: RunStatus = "Queued"
+    planner_mode: PlannerMode = "deterministic_demo"
+    version_id: str | None = None
+    external_calls_count: int = 0
+    model_calls_count: int = 0
+    repair_attempts: int = 0
+    estimated_cost_usd: str = "0.00"
+    failure_reason: str | None = None
+
+
+# 东京演示夹具的受控时钟基准（docs/09：样例固定在 2026-11-16T00:00:00Z 观测与校验）。
+# 孙的受控时钟接入前，确定性规划器统一使用此基准，保证演示与测试可复现。
+DEMO_BASELINE = "2026-11-16T00:00:00Z"
+
+
+def demo_now() -> datetime:
+    return datetime.fromisoformat(DEMO_BASELINE).replace(tzinfo=timezone.utc)
+
+
+# ---- 交接模型（孙 -> 唐 -> 王）----
+
+
+class Meta(BaseModel):
+    """证据元数据（docs/09 Meta）。"""
+
+    source_id: str
+    observed_at: str
+    expires_at: str
+    mode: str = "MOCK"
+
+
+class Transport(Meta):
+    price: str | None
+    currency: str
+    depart_utc: str | None = None
+    arrive_utc: str | None = None
+
+
+class Lodging(Meta):
+    price_per_night: str
+    nights: int
+    total: str
+    currency: str
+    commute_to_office_min: int
+    local_transport_total: str
+
+
+class Route(Meta):
+    model_config = ConfigDict(populate_by_name=True)
+
+    from_: str = Field(alias="from")
+    to: str
+    duration_min: int
+
+
+class Fx(Meta):
+    model_config = ConfigDict(populate_by_name=True)
+
+    from_: str = Field(alias="from")
+    to: str
+    rate: str
+
+
+class BudgetDefaults(BaseModel):
+    meals: dict[str, str]
+    contingency: dict[str, str]
+
+
+class DemoOptions(BaseModel):
+    """孙的 load_demo_options 返回的候选合集（docs/09 最小数据集）。"""
+
+    transport: list[Transport] = []
+    lodging: list[Lodging] = []
+    routes: list[Route] = []
+    fx_rates: list[Fx] = []
+    budget_defaults: BudgetDefaults
+
+
+class FixedEvent(BaseModel):
+    id: str
+    title: str
+    start_utc: str
+    end_utc: str
+    tz: str
+    location: str | None = None
+    locked: bool = True
+
+
+class ConfirmedInput(BaseModel):
+    """孙的 get_confirmed_input 返回的已确认输入（确认请求字段 + 身份字段）。"""
+
+    trip_id: str
+    input_version_id: str
+    version_num: int
+    status: str  # "confirmed"
+    origin: str
+    destination: str
+    start_date: str
+    end_date: str
+    timezone: str
+    budget_amount: str
+    currency: str
+    fixed_events: list[FixedEvent] = []
+    preferences: list[str] = []
+
+
+class VersionItem(BaseModel):
+    """候选版本中的行程条目（docs/09 VersionItem）。"""
+
+    item_id: str
+    title: str
+    start_utc: str
+    end_utc: str
+    tz: str
+    locked: bool = False
+    evidence_ids: list[str] = []
+
+
+class Source(Meta):
+    """候选版本中的证据来源（docs/09 Source）。"""
+
+    category: str
+    payload: dict = {}
+
+
+class Draft(BaseModel):
+    """唐交给孙 finish_candidate 的候选草案（items + validation + evidence）。"""
+
+    items: list[VersionItem] = []
+    validation: ValidateItineraryResponse
+    evidence: list[Source] = []

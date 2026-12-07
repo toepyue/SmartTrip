@@ -69,7 +69,7 @@ def calculate_budget(request: CalculateBudgetRequest) -> CalculateBudgetResponse
         if rate is None:
             return _error("UNKNOWN_FX")
 
-        if not line.unit_price.strip():
+        if line.unit_price is None or line.unit_price.strip() == "":
             return _error("MISSING_PRICE")
 
         try:
