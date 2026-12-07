@@ -8,9 +8,165 @@
 """
 from __future__ import annotations
 
-from app.calculation.schemas import CheckScheduleRequest, CheckScheduleResponse
+from datetime import date, datetime, timedelta, timezone
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from app.calculation.schemas import (
+    CheckScheduleRequest,
+    CheckScheduleResponse,
+    RuleResult,
+)
+
+
+def _parse_utc(value: str) -> datetime | None:
+    try:
+        dt = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except (ValueError, TypeError):
+        return None
+    if dt.tzinfo is None:
+        return None  # 输入必须为带时区的 UTC 瞬时
+    return dt.astimezone(timezone.utc)
+
+
+def _parse_naive_date(value: str) -> date | None:
+    try:
+        return datetime.strptime(value, "%Y-%m-%d").date()
+    except (ValueError, TypeError):
+        return None
 
 
 def check_schedule(request: CheckScheduleRequest) -> CheckScheduleResponse:
-    """P1 待实现：见 docs/03-data-and-api-contracts.md 第 3.2 节与测试 test_calculation_contracts.py。"""
-    raise NotImplementedError("check_schedule 待 P1 实现")
+    rule_results: list[RuleResult] = []
+
+    def _invalid_time(message: str, item_id: str | None = None) -> CheckScheduleResponse:
+        affected = [item_id] if item_id else []
+        return CheckScheduleResponse(
+            status="unknown",
+            error_code="INVALID_TIME",
+            rule_results=[
+                RuleResult(
+                    rule_id="BR-02.time", status="unknown",
+                    affected_item_ids=affected, message=message,
+                )
+            ],
+        )
+
+    # 行程时区与起止边界
+    try:
+        trip_tz = ZoneInfo(request.timezone)
+    except (ZoneInfoNotFoundError, ValueError):
+        return _invalid_time(f"无效时区 {request.timezone}")
+    trip_start = _parse_naive_date(request.start_date)
+    trip_end = _parse_naive_date(request.end_date)
+    if trip_start is None or trip_end is None or trip_end < trip_start:
+        return _invalid_time("行程起止日期非法")
+
+    # 1) 解析每个条目的 UTC 时间与时区（BR-02）
+    parsed: dict[str, tuple[datetime, datetime]] = {}
+    for item in request.items:
+        try:
+            ZoneInfo(item.tz)
+        except (ZoneInfoNotFoundError, ValueError):
+            return _invalid_time("条目时区非法", item.item_id)
+        start = _parse_utc(item.start_utc)
+        end = _parse_utc(item.end_utc)
+        if start is None or end is None:
+            return _invalid_time("条目时间非法", item.item_id)
+        if end < start:
+            return _invalid_time("结束时间早于开始时间", item.item_id)
+        parsed[item.item_id] = (start, end)
+
+    # 2) 越界校验（BR-02.boundary）
+    for item in request.items:
+        start, end = parsed[item.item_id]
+        local_start = start.astimezone(trip_tz).date()
+        local_end = end.astimezone(trip_tz).date()
+        if local_start < trip_start or local_end > trip_end:
+            rule_results.append(
+                RuleResult(
+                    rule_id="BR-02.boundary", status="fail",
+                    affected_item_ids=[item.item_id], message="条目超出行程起止边界",
+                )
+            )
+        else:
+            rule_results.append(
+                RuleResult(rule_id="BR-02.boundary", status="pass", affected_item_ids=[item.item_id])
+            )
+
+    # 3) 时间重叠（BR-02.overlap）
+    has_overlap = False
+    for i in range(len(request.items)):
+        for j in range(i + 1, len(request.items)):
+            a, b = request.items[i], request.items[j]
+            s1, e1 = parsed[a.item_id]
+            s2, e2 = parsed[b.item_id]
+            if s1 < e2 and s2 < e1:
+                has_overlap = True
+                rule_results.append(
+                    RuleResult(
+                        rule_id="BR-02.overlap", status="fail",
+                        affected_item_ids=[a.item_id, b.item_id], message="条目时间重叠",
+                    )
+                )
+    if not has_overlap:
+        rule_results.append(RuleResult(rule_id="BR-02.overlap", status="pass"))
+
+    # 4) 换乘缓冲（BR-03.transfer）
+    routes_map = {(r.from_item_id, r.to_item_id): r.duration_min for r in request.routes}
+    ordered = sorted(request.items, key=lambda it: parsed[it.item_id][0])
+    incomplete_evidence = False
+    if len(ordered) >= 2:
+        for prev, nxt in zip(ordered, ordered[1:]):
+            duration = routes_map.get((prev.item_id, nxt.item_id))
+            if duration is None:
+                incomplete_evidence = True
+                rule_results.append(
+                    RuleResult(
+                        rule_id="BR-03.transfer", status="unknown",
+                        affected_item_ids=[prev.item_id, nxt.item_id], message="缺少路线耗时",
+                    )
+                )
+                continue
+            required_start = parsed[prev.item_id][1] + timedelta(
+                minutes=duration + request.buffer_min
+            )
+            if parsed[nxt.item_id][0] < required_start:
+                rule_results.append(
+                    RuleResult(
+                        rule_id="BR-03.transfer", status="fail",
+                        affected_item_ids=[prev.item_id, nxt.item_id], message="换乘缓冲不足",
+                    )
+                )
+            else:
+                rule_results.append(
+                    RuleResult(
+                        rule_id="BR-03.transfer", status="pass",
+                        affected_item_ids=[prev.item_id, nxt.item_id],
+                    )
+                )
+
+    # 5) 过夜住宿覆盖（BR-04.overnight）
+    if request.required_overnight_dates:
+        covered = {s.date for s in request.lodging_stays}
+        missing = sorted(d for d in request.required_overnight_dates if d not in covered)
+        if missing:
+            rule_results.append(
+                RuleResult(
+                    rule_id="BR-04.overnight", status="fail",
+                    message=f"缺少过夜住宿：{', '.join(missing)}",
+                )
+            )
+        else:
+            rule_results.append(RuleResult(rule_id="BR-04.overnight", status="pass"))
+
+    # 汇总状态与错误码
+    if any(rr.status == "fail" for rr in rule_results):
+        status = "fail"
+    elif any(rr.status == "unknown" for rr in rule_results):
+        status = "unknown"
+    else:
+        status = "pass"
+
+    error_code = "INCOMPLETE_EVIDENCE" if incomplete_evidence else None
+
+    return CheckScheduleResponse(status=status, error_code=error_code, rule_results=rule_results)
