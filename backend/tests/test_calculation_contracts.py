@@ -1,11 +1,8 @@
 """计算契约测试（P1 的"完成定义"）。
 
-⚠️ 下方业务用例以 @pytest.mark.skip 占位。P1 实现 calculation 模块后，
-逐个取消 skip；全部变绿即里程碑 1 完成。断言数值来自 SRS AT-04/AT-05。
+断言数值来自 SRS AT-04/AT-05，四条全绿即里程碑 1 计算内核完成。
 """
 from __future__ import annotations
-
-import pytest
 
 from app.calculation.schemas import (
     BudgetLine,
@@ -42,7 +39,6 @@ def test_schema_accepts_demo_budget() -> None:
     assert len(req.lines) == 5
 
 
-@pytest.mark.skip(reason="P1 实现 calculate_budget 后取消 skip")
 def test_at05_budget_4800_headroom_200() -> None:
     from app.calculation.budget import calculate_budget
 
@@ -54,7 +50,6 @@ def test_at05_budget_4800_headroom_200() -> None:
     assert resp.category_totals["lodging"] == "1800.00"
 
 
-@pytest.mark.skip(reason="P1 实现 calculate_budget 后取消 skip")
 def test_missing_fx_returns_unknown() -> None:
     """BR-01：缺汇率返回 UNKNOWN_FX(unknown)，绝不为 0。"""
     from app.calculation.budget import calculate_budget
@@ -66,7 +61,6 @@ def test_missing_fx_returns_unknown() -> None:
     assert resp.error_code == "UNKNOWN_FX"
 
 
-@pytest.mark.skip(reason="P1 实现 check_schedule 后取消 skip")
 def test_at05_transfer_buffer_fails() -> None:
     """AT-05：09:40 抵达 + 45m 换乘 + 15m 缓冲无法赶上 10:00 会议 -> fail。"""
     from app.calculation.schedule import check_schedule
@@ -87,7 +81,6 @@ def test_at05_transfer_buffer_fails() -> None:
     assert resp.status == "fail"
 
 
-@pytest.mark.skip(reason="P1 实现 validate_itinerary 后取消 skip")
 def test_same_input_same_hash() -> None:
     """AT-05：相同输入重复校验产出完全一致的 input_hash。"""
     from app.calculation.validator import validate_itinerary
