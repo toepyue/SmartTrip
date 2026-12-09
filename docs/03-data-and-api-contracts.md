@@ -27,12 +27,12 @@
 |---|---|
 | 王 → 孙 | `POST /api/v1/trips` 返回 201 和 `trip_id`，`POST /api/v1/trips/{trip_id}/inputs/confirm` 返回 200 和 `input_version_id`。所有行程请求携带用户登录 Cookie。 |
 | 王 → 唐 | `POST /api/v1/trips/{trip_id}/runs/generate` 只传 `{"input_version_id":"<上一步真实 ID>"}`，返回 202、`Queued` 和 `run_id`。用 `GET /api/v1/trips/{trip_id}/runs/{run_id}` 每秒轮询；运行中可 `POST` 同一路径下的 `/stop`。 |
-| 唐 ↔ 孙 | 唐用 `get_confirmed_input(db, user_id, trip_id, input_version_id)` 读输入，用 `load_demo_options(origin, destination, start_date, end_date, timezone)` 读候选。唐在进程内调用三个计算函数，将 `{items, validation, evidence}` 交给孙的 `finish_candidate(db, user_id, trip_id, run_id, draft)`，一次保存并返回终态 Run。唐的 `GET /options` 使用同一批候选。 |
+| 唐 ↔ 孙 | 唐用 `get_confirmed_input(db, user_id, trip_id, input_version_id)` 读输入，再用自己维护的适配器入口 `load_demo_options(origin, destination, start_date, end_date, timezone)` 读候选。唐在进程内调用三个计算函数，将 `{items, validation, evidence}` 交给孙的 `finish_candidate(db, user_id, trip_id, run_id, draft)`，一次保存并返回终态 Run。唐的 `GET /options` 使用同一批候选。 |
 | 王 → 孙的持久层 | 王实现 `GET /api/v1/trips/{trip_id}/versions/{version_id}`，内部调用 `get_version(db, user_id, trip_id, version_id)`。页面展示 `validation.budget`、`validation.schedule`、行程项和版本证据快照。 |
 
 ### 三人如何用同一份 JSON
 
-顶层 `create_request`、`confirm_request` 和对应的 `*_response` 供录入页使用。`cases` 下每例都是自包含对象。孙读取 `options`（DemoOptions），唐取 `validate_request` 测计算，王用 `queued_run → terminal_run → version_response` 模拟页面。选中某例后，所有人都取同一个键。真实 ID、版本号和调用计数以实际响应为准，样例的固定 ID 仅用于模拟。版本的 `validation.status` 与任务的 `status` 是两个字段。
+顶层 `create_request`、`confirm_request` 和对应的 `*_response` 供录入页使用。`cases` 下每例都是自包含对象。孙维护东京原始数据和三例的基准值。唐用 `options`（DemoOptions）验证适配器输出，用 `validate_request` 测计算，王用 `queued_run → terminal_run → version_response` 模拟页面。选中某例后，所有人都取同一个键。真实 ID、版本号和调用计数以实际响应为准，样例的固定 ID 仅用于模拟。版本的 `validation.status` 与任务的 `status` 是两个字段。
 
 | 键 | 输入差异 | 运行终态 / 版本报告 | 可检查的字段 |
 |---|---|---|---|
@@ -44,7 +44,7 @@
 
 ### 切换到真实联调
 
-以下是待实现的本地演示约定。孙在适配器入口支持可选环境变量 `SMARTTRIP_DEMO_CASE`。指定上述三个键之一时，读取 JSON 对应的 `options` 并采用 `clock_utc`；未设置时沿用项目默认夹具。给规划器的选项已经限定，三例可重复触发。切换场景只需在后端终端改值并重启。生成请求体保持相同，后端自己生成运行、报告、版本和快照。
+以下是待实现的本地演示约定。唐在适配器入口支持可选环境变量 `SMARTTRIP_DEMO_CASE`。指定上述三个键之一时，读取 JSON 对应的 `options` 并采用 `clock_utc`；未设置时沿用项目默认夹具。给规划器的选项已经限定，三例可重复触发。切换场景只需在后端终端改值并重启。生成请求体保持相同，后端自己生成运行、报告、版本和快照。
 
 ```powershell
 # 后端终端，在 backend 目录并已安装项目依赖
