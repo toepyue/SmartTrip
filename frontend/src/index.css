@@ -1,1 +1,23 @@
 @import "tailwindcss";
+
+:root { font-family: system-ui, sans-serif; color: #182e35; background: #f3f6f4; }
+.account-shell { max-width: 32rem; margin: 7vh auto; padding: 1.5rem; }
+.account-brand, .trip-brand { font-size: 1.5rem; font-weight: 720; color: #07564c; }
+.account-brand { margin-bottom: 2rem; }
+.account-card { padding: clamp(1.4rem, 5vw, 2.6rem); background: white; border: 1px solid #cddad5; border-radius: 1rem; }
+h1 { font-size: 2rem; font-weight: 650; }
+.account-card p { margin: .6rem 0 1rem; }
+.account-card form { display: grid; gap: .45rem; }
+.account-card label { margin-top: .75rem; font-weight: 600; }
+.account-card input { padding: .7rem; min-width: 0; border-radius: .4rem; border: 1px solid #71837e; }
+.account-card small { color: #4e615b; }
+.account-primary { padding: .8rem; border-radius: .4rem; background: #086053; color: white; font-weight: 650; margin: 1rem 0; }
+.account-switch, .trip-content a { color: #07564c; text-decoration: underline; text-underline-offset: .2em; }
+button { cursor: pointer; }
+button:disabled { opacity: .65; cursor: wait; }
+:focus-visible { outline: 3px solid #2684c6; outline-offset: 3px; }
+.account-error { color: #8f2632; }
+.trip-header { display: flex; flex-wrap: wrap; gap: 1rem; align-items: center; padding: 1rem 5vw; background: white; border-bottom: 1px solid #cddad5; }
+.trip-header nav { display: flex; gap: 1rem; }
+.signed-in-name { margin-left: auto; overflow-wrap: anywhere; }
+.trip-content { margin: 2rem 5vw; }

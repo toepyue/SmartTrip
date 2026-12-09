@@ -1,33 +1,61 @@
-"""FastAPI 入口。
+"""FastAPI application entry point."""
+from contextlib import asynccontextmanager
 
-当前仅挂载健康检查。孙琮贺（P2）维护健康检查，并在各业务路由就绪后将其挂载到应用。
-"""
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from starlette.exceptions import HTTPException
 
+from app.api import auth, trips
 from app.config import settings
+from app.db.database import Base, engine
 
-app = FastAPI(title="SmartTrip API", version="0.1.0")
 
-# 前端开发服务器跨域（本地联调用）
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    Base.metadata.create_all(engine)
+    yield
+
+
+app = FastAPI(title="SmartTrip API", version="0.1.0", lifespan=lifespan)
 app.add_middleware(
-    CORSMiddleware,
-    allow_origins=settings.cors_origins,
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    CORSMiddleware, allow_origins=settings.cors_origins, allow_credentials=True,
+    allow_methods=["*"], allow_headers=["*"],
 )
+
+
+@app.middleware("http")
+async def protect_private_api(request: Request, call_next):
+    if not request.url.path.startswith("/api/"):
+        return await call_next(request)
+    if request.method not in {"GET", "HEAD", "OPTIONS"}:
+        origin = request.headers.get("origin")
+        allowed = {str(request.base_url).rstrip("/"), *settings.cors_origins}
+        if (origin is not None and origin not in allowed) or request.headers.get("sec-fetch-site") == "cross-site":
+            return JSONResponse({"error": {"code": "ORIGIN_DENIED", "message": "Origin not allowed.", "field": None}}, status_code=403)
+    response = await call_next(request)
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@app.exception_handler(HTTPException)
+async def http_error(request: Request, exc: HTTPException):
+    error = exc.detail if isinstance(exc.detail, dict) else {"code": "HTTP_ERROR", "message": str(exc.detail), "field": None}
+    return JSONResponse({"error": error}, status_code=exc.status_code, headers=exc.headers)
+
+
+@app.exception_handler(RequestValidationError)
+async def invalid_request(request: Request, exc: RequestValidationError):
+    # FastAPI validation details may contain raw credentials. Only expose a field name.
+    field = exc.errors()[0]["loc"][-1] if exc.errors() else None
+    return JSONResponse({"error": {"code": "INVALID_INPUT", "message": "Invalid request field.", "field": str(field) if field else None}}, status_code=400)
 
 
 @app.get("/health", tags=["meta"])
 def health() -> dict[str, str]:
-    """探活端点，用于冒烟测试与部署检查。"""
     return {"status": "ok", "service": "smarttrip", "version": app.version}
 
 
-# 各模块实现路由后，由 P2 在此挂载对应 router。
-# from app.api.trips import router as trips_router
-# from app.api.planning import router as planning_router
-# from app.api.calculation import router as calculation_router
-# from app.api.versions import router as versions_router
-# from app.api.simulation import router as simulation_router
+app.include_router(auth.router)
+app.include_router(trips.router)

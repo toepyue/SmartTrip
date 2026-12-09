@@ -2,12 +2,14 @@
 
 运行与测试见[项目 README](../README.md)，分支命名、提交与合并规则见[协作指南](../CONTRIBUTING.md)。任务分工以[四人分工](04-team-responsibilities.md)为准，进度在组会中同步。
 
+第一次开工先读[开发计划](05-development-plan.md)，按[接口对齐文档 v1.3](../SmartTrip_首轮开发接口规范_v1.3.docx)和[东京三例 JSON](examples/tokyo-first-round.json)开发。[协作总图](开发流程图/01-三人协作总图.png)给出三人的交接顺序。
+
 **基线文档**（改动需全组确认）：
 
 | 资料 | 内容 |
 |---|---|
 | [需求规格 SRS](srs.md) | 12 个用例、业务规则 BR-01～06、非功能指标与验收标准 AT-01～12 |
-| [数据与 API 契约](03-data-and-api-contracts.md) | 七张数据表、三个计算接口、14 个 REST 接口、东京演示夹具 |
+| [数据与 API 契约](03-data-and-api-contracts.md) | 账号与会话两表、七张行程表、计算和 REST 接口、东京演示夹具 |
 
 **团队协作文档**：
 
