@@ -1,7 +1,18 @@
+import { useEffect, useState } from 'react'
+import { useParams } from 'react-router-dom'
+import { api } from '../api/client'
+
 export default function ItineraryPage() {
-  return (
-    <div className="rounded border border-dashed border-gray-300 p-8 text-center text-gray-500">
-      ItineraryPage — UI-02 行程时间轴、证据与导出（P4 负责实现）
-    </div>
-  )
+  const { id } = useParams()
+  const [result, setResult] = useState<{ title?: string; error?: string }>({})
+  useEffect(() => {
+    const controller = new AbortController()
+    setResult({})
+    api<{ title: string }>(`/api/v1/trips/${encodeURIComponent(id ?? '')}`, { signal: controller.signal })
+      .then(trip => setResult({ title: trip.title }))
+      .catch(e => { if (!controller.signal.aborted) setResult({ error: e.message }) })
+    return () => controller.abort()
+  }, [id])
+  if (result.error) return <p role="alert">{result.error}</p>
+  return <section>{result.title ? <h1>{result.title}</h1> : <p>Loading trip…</p>}</section>
 }

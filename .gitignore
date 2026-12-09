@@ -16,6 +16,9 @@ venv/
 
 # ---- Databases / runtime ----
 *.db
+*.db-journal
+*.db-wal
+*.db-shm
 *.sqlite3
 *.sqlite
 

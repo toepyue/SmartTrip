@@ -1,15 +1,8 @@
-// 强类型 API 客户端：自动附带 X-Session-Id（归属权校验）。
 const BASE_URL = import.meta.env.VITE_API_BASE_URL ?? ''
 
-const SESSION_KEY = 'smarttrip-session-id'
-
-function sessionId(): string {
-  let id = localStorage.getItem(SESSION_KEY)
-  if (!id) {
-    id = crypto.randomUUID()
-    localStorage.setItem(SESSION_KEY, id)
-  }
-  return id
+export interface Account {
+  id: string
+  username: string
 }
 
 export class ApiError extends Error {
@@ -18,17 +11,17 @@ export class ApiError extends Error {
   }
 }
 
-export async function api<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`${BASE_URL}${path}`, {
-    ...init,
-    headers: {
-      'Content-Type': 'application/json',
-      'X-Session-Id': sessionId(),
-      ...(init?.headers ?? {}),
-    },
-  })
-  if (!res.ok) {
-    throw new ApiError(res.status, `API ${res.status}: ${await res.text()}`)
+export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const headers = new Headers(init.headers)
+  if (init.body && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json')
+  const response = await fetch(`${BASE_URL}${path}`, { ...init, credentials: 'include', headers })
+  if (!response.ok) {
+    const body = await response.json().catch(() => null)
+    if (body?.error?.code === 'AUTH_REQUIRED' && path !== '/api/v1/auth/me') {
+      window.dispatchEvent(new Event('smarttrip-session-ended'))
+    }
+    throw new ApiError(response.status, body?.error?.message ?? `Request failed (${response.status}).`)
   }
-  return res.json() as Promise<T>
+  if (response.status === 204) return undefined as T
+  return response.json() as Promise<T>
 }

@@ -1,39 +1,86 @@
-import { Link, Route, Routes } from 'react-router-dom'
+import { useEffect, useState } from 'react'
+import { Link, Route, Routes, useNavigate } from 'react-router-dom'
+import { api, ApiError, type Account } from './api/client'
+import AccountPage from './pages/AccountPage'
 import TripsListPage from './pages/TripsListPage'
 import TripInputPage from './pages/TripInputPage'
 import ItineraryPage from './pages/ItineraryPage'
 import RevisionComparePage from './pages/RevisionComparePage'
 import SimulationPage from './pages/SimulationPage'
 
-const NAV = [
-  { to: '/', label: 'Trips' },
-  { to: '/trips/new', label: 'New Trip' },
-]
+const ACCOUNT_CHANGE = 'smarttrip-account-change'
 
 export default function App() {
-  return (
-    <div className="min-h-screen bg-gray-50 text-gray-900">
-      <header className="border-b border-gray-200 bg-white px-6 py-3">
-        <Link to="/" className="text-lg font-semibold tracking-tight">
-          SmartTrip
-        </Link>
-        <nav className="mt-1 flex gap-4 text-sm text-gray-600">
-          {NAV.map((n) => (
-            <Link key={n.to} to={n.to} className="hover:text-gray-900">
-              {n.label}
-            </Link>
-          ))}
-        </nav>
-      </header>
-      <main className="p-6">
-        <Routes>
-          <Route path="/" element={<TripsListPage />} />
-          <Route path="/trips/new" element={<TripInputPage />} />
-          <Route path="/trips/:id" element={<ItineraryPage />} />
-          <Route path="/trips/:id/compare" element={<RevisionComparePage />} />
-          <Route path="/trips/:id/simulate" element={<SimulationPage />} />
-        </Routes>
-      </main>
-    </div>
-  )
+  const [account, setAccount] = useState<Account | null | undefined>(undefined)
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const navigate = useNavigate()
+
+  useEffect(() => {
+    let pending: AbortController | undefined
+    function check() {
+      pending?.abort()
+      const controller = new AbortController()
+      pending = controller
+      api<Account>('/api/v1/auth/me', { signal: controller.signal })
+        .then(user => { if (!controller.signal.aborted) { setAccount(user); setError('') } })
+        .catch(e => {
+          if (controller.signal.aborted) return
+          if (e instanceof ApiError && e.status === 401) { setAccount(null); setError('') }
+          else { setAccount(undefined); setError('Could not reach SmartTrip. Check your connection and try again.') }
+        })
+    }
+    function changed(e: StorageEvent) { if (e.key === ACCOUNT_CHANGE) check() }
+    function ended() { pending?.abort(); setAccount(null); setError('') }
+    check()
+    window.addEventListener('storage', changed)
+    window.addEventListener('smarttrip-session-ended', ended)
+    return () => {
+      pending?.abort()
+      window.removeEventListener('storage', changed)
+      window.removeEventListener('smarttrip-session-ended', ended)
+    }
+  }, [])
+
+  function updateAccount(next: Account | null) {
+    setAccount(next)
+    setError('')
+    // Signal other tabs without storing identity or credentials in local storage.
+    try { localStorage.setItem(ACCOUNT_CHANGE, crypto.randomUUID()) } catch { /* Storage is optional. */ }
+  }
+
+  async function logout() {
+    setBusy(true)
+    try {
+      await api<void>('/api/v1/auth/logout', { method: 'POST' })
+      updateAccount(null)
+      navigate('/', { replace: true })
+    } catch { setError('Sign out failed. Please try again.') }
+    finally { setBusy(false) }
+  }
+
+  if (account === undefined) return <main className="account-shell" aria-live="polite">
+    {error || 'Opening SmartTrip…'}
+    {error && <button className="account-switch" onClick={() => window.location.reload()}>Retry</button>}
+  </main>
+  if (account === null) return <AccountPage onSuccess={updateAccount} />
+
+  return <div key={account.id}>
+    <header className="trip-header">
+      <Link to="/" className="trip-brand">SmartTrip</Link>
+      <nav><Link to="/">Trips</Link><Link to="/trips/new">New trip</Link></nav>
+      <span className="signed-in-name">{account.username}</span>
+      <button className="account-switch" disabled={busy} onClick={logout}>Sign out</button>
+    </header>
+    {error && <p className="account-error" role="alert">{error}</p>}
+    <main className="trip-content">
+      <Routes>
+        <Route path="/" element={<TripsListPage />} />
+        <Route path="/trips/new" element={<TripInputPage />} />
+        <Route path="/trips/:id" element={<ItineraryPage />} />
+        <Route path="/trips/:id/compare" element={<RevisionComparePage />} />
+        <Route path="/trips/:id/simulate" element={<SimulationPage />} />
+      </Routes>
+    </main>
+  </div>
 }
