@@ -1,17 +1,41 @@
-"""ORM 数据模型（P2 负责实现）。
+"""Account identity, expiring login sessions and the owner of each trip."""
+from __future__ import annotations
 
-按 docs/03-data-and-api-contracts.md 第 2 节定义的七张表：
-  1. trips                   行程主表
-  2. trip_input_versions     版本化用户输入
-  3. evidence_snapshots      证据快照
-  4. itinerary_versions      行程版本
-  5. agent_runs              Agent 运行记录
-  6. simulation_receipts     本地模拟回执
-  7. audit_logs              最小化审计日志
+from datetime import datetime
+from uuid import uuid4
 
-打地基阶段暂为空：导入 Base 供 database.py 使用。P2 开始后在此定义模型，
-并在 database.py 中调用 Base.metadata.create_all(engine) 建表。
-"""
-from app.db.database import Base  # noqa: F401  # 复用基类，避免循环引用
+from sqlalchemy import ForeignKey, func
+from sqlalchemy.orm import Mapped, mapped_column
 
-__all__ = ["Base"]
+from app.db.database import Base
+
+
+class User(Base):
+    __tablename__ = "users"
+
+    id: Mapped[str] = mapped_column(primary_key=True, default=lambda: str(uuid4()))
+    username: Mapped[str]
+    username_key: Mapped[str] = mapped_column(unique=True)
+    password_hash: Mapped[str]
+
+
+class LoginSession(Base):
+    __tablename__ = "login_sessions"
+
+    token_hash: Mapped[str] = mapped_column(primary_key=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    expires_at: Mapped[int] = mapped_column(index=True)
+
+
+class Trip(Base):
+    __tablename__ = "trips"
+
+    id: Mapped[str] = mapped_column(primary_key=True, default=lambda: str(uuid4()))
+    owner_user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    title: Mapped[str]
+    current_input_version_id: Mapped[str | None]
+    current_accepted_version_id: Mapped[str | None]
+    model_consent: Mapped[bool] = mapped_column(default=False)
+    calendar_consent: Mapped[bool] = mapped_column(default=False)
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(server_default=func.now(), onupdate=func.now())

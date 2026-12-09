@@ -27,12 +27,19 @@ from app.calculation.schemas import (
 router = APIRouter(prefix="/api/v1/calculation", tags=["calculation"])
 
 # 输入错误码 -> HTTP 400（语义校验失败，区别于业务上的 fail/unknown）
-_HTTP_400_ERRORS = {"INVALID_INPUT", "INVALID_TIME"}
+_HTTP_400_ERRORS = {
+    "INVALID_INPUT": ("Invalid request field.", None),
+    "INVALID_TIME": ("Invalid or ambiguous local time.", "items"),
+}
 
 
 def _raise_for_input_error(error_code: str | None) -> None:
     if error_code in _HTTP_400_ERRORS:
-        raise HTTPException(status_code=400, detail=error_code)
+        message, field = _HTTP_400_ERRORS[error_code]
+        raise HTTPException(
+            status_code=400,
+            detail={"code": error_code, "message": message, "field": field},
+        )
 
 
 @router.post("/budget", response_model=CalculateBudgetResponse)

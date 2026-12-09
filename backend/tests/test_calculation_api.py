@@ -71,7 +71,7 @@ def test_budget_invalid_input_returns_400() -> None:
     bad = {**BUDGET, "lines": [{**BUDGET["lines"][0], "unit_price": "not-a-number"}]}
     resp = client.post("/api/v1/calculation/budget", json=bad)
     assert resp.status_code == 400
-    assert resp.json()["detail"] == "INVALID_INPUT"
+    assert resp.json()["error"]["code"] == "INVALID_INPUT"
 
 
 def test_schedule_invalid_time_returns_400() -> None:
@@ -81,4 +81,4 @@ def test_schedule_invalid_time_returns_400() -> None:
     }
     resp = client.post("/api/v1/calculation/schedule", json=bad)
     assert resp.status_code == 400
-    assert resp.json()["detail"] == "INVALID_TIME"
+    assert resp.json()["error"]["code"] == "INVALID_TIME"

@@ -1,8 +1,27 @@
-"""行程 CRUD 路由（P2 负责，UC-01/02/11）。
+"""Account-scoped reads shared by the trip list and downstream trip routes."""
+from typing import Annotated
 
-- POST   /api/v1/trips                      创建行程 + 解析自然语言目标
-- POST   /api/v1/trips/{id}/inputs/confirm  确认并保存输入版本
-- POST   /api/v1/trips/{id}/consent         更新日历/模型授权
-- GET    /api/v1/trips                      列出会话拥有的行程
-- DELETE /api/v1/trips/{id}                 级联删除行程
-"""
+from fastapi import APIRouter, Depends
+from pydantic import BaseModel, ConfigDict
+from sqlalchemy import select
+
+from app.api.deps import CurrentUser, DB, owned_trip
+from app.db.models import Trip
+
+router = APIRouter(prefix="/api/v1/trips", tags=["trips"])
+
+
+class TripSummary(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: str
+    title: str
+
+
+@router.get("", response_model=list[TripSummary])
+def list_trips(db: DB, user: CurrentUser):
+    return db.scalars(select(Trip).where(Trip.owner_user_id == user.id).order_by(Trip.title, Trip.id)).all()
+
+
+@router.get("/{trip_id}", response_model=TripSummary)
+def read_trip(trip: Annotated[Trip, Depends(owned_trip)]):
+    return trip

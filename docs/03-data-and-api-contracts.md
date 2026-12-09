@@ -6,6 +6,59 @@
 
 ---
 
+## 个人账号接口
+
+王的页面通过 Vite 的同源 /api 代理访问后端。注册、登录提交 JSON `{"username":"…","password":"…"}`，成功响应仅含 `id` 和 `username`。用户名支持字母（含中文）、数字、下划线，规范化后 3–32 个字符且忽略大小写。密码 10–128 个字符。以下四个接口已实现。
+
+| 接口 | 成功 | 常见错误 |
+|---|---|---|
+| `POST /api/v1/auth/register` | 201，注册并自动登录 | 400 INVALID_INPUT，409 USERNAME_TAKEN |
+| `POST /api/v1/auth/login` | 200，签发新会话 | 401 INVALID_CREDENTIALS |
+| `GET /api/v1/auth/me` | 200，当前账号 | 401 AUTH_REQUIRED |
+| `POST /api/v1/auth/logout` | 204，撤销当前会话并清除 Cookie | 重复退出也返回 204 |
+
+浏览器随请求发送 HttpOnly Cookie（路径 `/api`、SameSite=Lax，HTTPS 下启用 Secure）。会话有效七天。服务端从 Cookie 得到用户 ID，持久层按 `owner_user_id` 过滤。所有行程读写、版本、运行、导出都应复用此检查。现已实现 `GET /api/v1/trips`（个人行程数组）与 `GET /api/v1/trips/{trip_id}`（单条），每项含 `id`、`title`。缺有效会话返回 401，其他账号的行程与不存在的行程均返回 404。
+
+## 首轮联调
+
+[首轮接口规范 v1.3](../SmartTrip_首轮开发接口规范_v1.3.docx)按页列出字段、HTTP 状态和错误体。[东京三例 JSON](examples/tokyo-first-round.json)提供可直接读取的请求、候选和响应。端点作者在同一次变更中更新契约和样例，孙协调数据字段，王同步前端类型。
+
+| 交接 | 调用与返回 |
+|---|---|
+| 王 → 孙 | `POST /api/v1/trips` 返回 201 和 `trip_id`，`POST /api/v1/trips/{trip_id}/inputs/confirm` 返回 200 和 `input_version_id`。所有行程请求携带用户登录 Cookie。 |
+| 王 → 唐 | `POST /api/v1/trips/{trip_id}/runs/generate` 只传 `{"input_version_id":"<上一步真实 ID>"}`，返回 202、`Queued` 和 `run_id`。用 `GET /api/v1/trips/{trip_id}/runs/{run_id}` 每秒轮询；运行中可 `POST` 同一路径下的 `/stop`。 |
+| 唐 ↔ 孙 | 唐用 `get_confirmed_input(db, user_id, trip_id, input_version_id)` 读输入，再用自己维护的适配器入口 `load_demo_options(origin, destination, start_date, end_date, timezone)` 读候选。唐在进程内调用三个计算函数，将 `{items, validation, evidence}` 交给孙的 `finish_candidate(db, user_id, trip_id, run_id, draft)`，一次保存并返回终态 Run。唐的 `GET /options` 使用同一批候选。 |
+| 王 → 孙的持久层 | 王实现 `GET /api/v1/trips/{trip_id}/versions/{version_id}`，内部调用 `get_version(db, user_id, trip_id, version_id)`。页面展示 `validation.budget`、`validation.schedule`、行程项和版本证据快照。 |
+
+### 三人如何用同一份 JSON
+
+顶层 `create_request`、`confirm_request` 和对应的 `*_response` 供录入页使用。`cases` 下每例都是自包含对象。孙维护东京原始数据和三例的基准值。唐用 `options`（DemoOptions）验证适配器输出，用 `validate_request` 测计算，王用 `queued_run → terminal_run → version_response` 模拟页面。选中某例后，所有人都取同一个键。真实 ID、版本号和调用计数以实际响应为准，样例的固定 ID 仅用于模拟。版本的 `validation.status` 与任务的 `status` 是两个字段。
+
+| 键 | 输入差异 | 运行终态 / 版本报告 | 可检查的字段 |
+|---|---|---|---|
+| `baseline` | T-12、H-07，两晚住宿，CNY 基准汇率可用 | `Completed` / `Valid against evidence` | `grand_total="4800.00"`、`headroom="200.00"` |
+| `transfer_conflict` | 交通仅有 T-99，11 月 17 日东京 09:40 到达 | `Needs attention` / `Invalid` | `BR-03.transfer=fail`，09:40 + 45 分钟 + 15 分钟 = 10:40，会议仍为 10:00、`locked=true` |
+| `missing_fx` | 去掉 `CNY → CNY`，保留 JPY 汇率 | `Needs attention` / `Needs attention` | 预算 `unknown / UNKNOWN_FX`，总额、余量为 JSON `null` |
+
+三例都保存候选并返回 `version_id`；业务不可行也要展示原因。其他已取消或失败且无版本的运行只显示运行状态与原因。样例中的 `R-T99` 是计算契约测试专用的 45 分钟路线证据。`R-09` 仍是 H-07 到办公室的路线。样例中的估算餐费与应急金在 `assumptions` 说明。
+
+### 切换到真实联调
+
+以下是待实现的本地演示约定。唐在适配器入口支持可选环境变量 `SMARTTRIP_DEMO_CASE`。指定上述三个键之一时，读取 JSON 对应的 `options` 并采用 `clock_utc`；未设置时沿用项目默认夹具。给规划器的选项已经限定，三例可重复触发。切换场景只需在后端终端改值并重启。生成请求体保持相同，后端自己生成运行、报告、版本和快照。
+
+```powershell
+# 后端终端，在 backend 目录并已安装项目依赖
+$env:SMARTTRIP_DEMO_CASE = 'baseline'
+python -m uvicorn app.main:app --reload
+```
+
+```powershell
+# 前端终端，在 frontend 目录
+pnpm run dev
+```
+
+确认 `/health` 和 `/openapi.json` 可用且已挂载本轮路由。王关闭页面模拟，以同一账号登录后操作录入和结果两页。依次将变量改为 `transfer_conflict`、`missing_fx` 并重启后端，逐次生成新运行。保留响应和页面上的实际 ID 作为[首轮验收证据](05-development-plan.md#第一次联调)。
+
 ## 1. 推荐项目目录结构
 
 ```text
@@ -18,7 +71,7 @@ smarttrip/
 │   ├── 04_architecture_and_api_contracts.md # 架构与接口契约（本文档）
 │   └── 05_vibe_coding_roadmap.md       # 分阶段开发清单与 Prompt
 ├── backend/
-│   ├── pyproject.toml                  # FastAPI, Pydantic, SQLAlchemy, LangGraph, pytest
+│   ├── pyproject.toml                  # FastAPI, Pydantic, SQLAlchemy, pytest
 │   ├── app/
 │   │   ├── main.py                     # FastAPI 入口与 CORS 配置
 │   │   ├── config.py                   # 环境变量、受控时钟、运行上限配置
@@ -40,10 +93,10 @@ smarttrip/
 │   │   ├── agent/                      # 有界 ReAct 编排器
 │   │   │   ├── state.py                # TripState 与 RunEnvelope 计数器
 │   │   │   ├── deterministic_planner.py# 确定性演示规划器（无需 LLM Key）
-│   │   │   ├── llm_planner.py          # 可选 LangGraph + 脱敏 LLM 规划器
+│   │   │   ├── llm_planner.py          # M4 可选脱敏 LLM；首轮采用显式状态机
 │   │   │   └── orchestrator.py         # 强制执行 12 次调用/2 次修复/90s/$0.10
 │   │   ├── api/                        # REST 路由层
-│   │   │   ├── deps.py                 # X-Session-Id 归属权校验 (NFR-S1)
+│   │   │   ├── deps.py                 # 服务端登录账号归属校验 (NFR-S1)
 │   │   │   ├── trips.py                # UC-01, UC-02, UC-11
 │   │   │   ├── planning.py             # UC-03, UC-04, UC-07, UC-12
 │   │   │   ├── calculation.py          # UC-05 (/api/v1/calculation/*)
@@ -59,7 +112,7 @@ smarttrip/
 └── frontend/
     ├── package.json                    # React, TS, Vite, Tailwind, Lucide
     └── src/
-        ├── api/client.ts               # 强类型 API 客户端 + 自动附带 X-Session-Id
+        ├── api/client.ts               # 强类型 API 客户端 + 发送登录 Cookie
         ├── types/smarttrip.ts          # 共享 TypeScript 类型定义
         ├── pages/
         │   ├── TripsListPage.tsx       # UC-11 我的行程与删除
@@ -77,8 +130,10 @@ smarttrip/
 
 ## 2. SQLite 核心数据表设计
 
+七张行程业务表之外，`users` 保存稳定账号 ID、显示名、唯一规范化用户名和加盐密码摘要；`login_sessions` 保存令牌摘要、所属账号 ID 和绝对到期时间。
+
 1. **`trips`（行程主表）**
-   * `id` (UUID, PK)、`owner_session_id` (TEXT, 索引)、`title` (TEXT)
+   * `id` (UUID, PK)、`owner_user_id` (FK → users.id, 索引)、`title` (TEXT)
    * `current_input_version_id` (UUID, 可空)
    * `current_accepted_version_id` (UUID, 可空)
    * `model_consent` (BOOL, 默认 False)、`calendar_consent` (BOOL, 默认 False)
@@ -126,7 +181,7 @@ smarttrip/
    * `acknowledged` (BOOL，必须为 True)、`created_at` (UTC)
 
 7. **`audit_logs`（最小化审计日志表）**
-   * `id` (UUID, PK)、`trip_id` (FK)、`session_id` (TEXT)、`event_type` (TEXT)
+   * `id` (UUID, PK)、`trip_id` (FK)、`user_id` (FK → users.id)、`event_type` (TEXT)
    * `metadata_json` (JSON — 严禁包含敏感 Prompt 或 PII)、`created_at` (UTC)
 
 ---
@@ -134,39 +189,8 @@ smarttrip/
 ## 3. Calculation API 契约（`backend/app/calculation/`）
 
 ### 3.1 `POST /api/v1/calculation/budget`（`calculate_budget`）
-**请求示例：**
-```json
-{
-  "base_currency": "CNY",
-  "confirmed_budget": "5000.00",
-  "lines": [
-    {
-      "item_id": "item-1",
-      "category": "transport",
-      "quantity": 1,
-      "unit_price": "1800.00",
-      "currency": "CNY",
-      "evidence_id": "T-12"
-    }
-  ],
-  "fx_rates": {
-    "CNY": { "rate": "1.0", "evidence_id": "FX-BASE", "observed_at": "2026-11-16T00:00:00Z" },
-    "JPY": { "rate": "0.048", "evidence_id": "FX-01", "observed_at": "2026-11-16T00:00:00Z" }
-  }
-}
-```
-**响应示例：**
-```json
-{
-  "status": "pass",
-  "error_code": null,
-  "base_currency": "CNY",
-  "line_totals": [{ "item_id": "item-1", "amount_base": "1800.00" }],
-  "category_totals": { "transport": "1800.00", "lodging": "1800.00", "local": "300.00", "meals": "600.00", "contingency": "300.00" },
-  "grand_total": "4800.00",
-  "headroom": "200.00"
-}
-```
+请求和配套响应取自[共享样例](examples/tokyo-first-round.json)的 `cases.baseline.validate_request.budget` 和 `cases.baseline.version_response.validation.budget`。五笔费用为 1800、1800、300、600、300 元，总额 4800.00、余量 200.00。将键换为 `missing_fx` 即可读取缺汇率的整对请求与响应。
+
 *错误码定义：* `UNKNOWN_FX`（status=`unknown`）、`INVALID_INPUT`（HTTP 400）、`OVER_BUDGET`（status=`fail`）、`MISSING_PRICE`（status=`unknown`）。
 
 ### 3.2 `POST /api/v1/calculation/schedule`（`check_schedule`）

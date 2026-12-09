@@ -12,8 +12,8 @@
 | 版本与模拟接口 | `backend/app/api/versions.py`、`backend/app/api/simulation.py` | 王华川 | 查看、原子接受或拒绝版本，导出已接受行程，生成幂等模拟回执 | 不覆盖已接受版本，不触发真实交易 |
 | 编排 | `backend/app/agent/` | 唐独彪 | 有界 ReAct 循环、确定性演示规划器、可选 LLM、运行限额与降级 | 不自行放宽约束、不编造选项 ID |
 | 计算内核 | `backend/app/calculation/` | 唐独彪 | 预算/日程/综合校验，纯函数、确定性 | 不访问数据库、不调外部服务、不用 float |
-| 适配器 | `backend/app/adapters/` | 孙琮贺 | 夹具读取、证据溯源、TTL、受控时钟 | 不返回无来源的数据；MVP 不写任何外部系统 |
-| 数据 | `backend/app/db/` | 孙琮贺 | SQLite 七张表、ORM 模型 | 不承载业务规则 |
+| 外部服务适配器 | `backend/app/adapters/*.py` | 唐独彪 | 航班、酒店、路线、天气、日历和汇率查询，解析结果、标注证据来源、按受控时钟计算 TTL | 不返回无来源的数据；MVP 不写任何外部系统 |
+| 数据 | `backend/app/db/`、`backend/app/adapters/fixtures/tokyo.json` | 孙琮贺 | 东京原始样例、行程版本与证据快照持久化，维护七张行程业务表及账号和登录会话两表 | 不承载业务规则 |
 | 隐私服务 | `backend/app/services/privacy.py` | 唐独彪 | 在调用 LLM 前脱敏并检查用户授权 | 未经授权不外发数据 |
 | 导出服务 | `backend/app/services/export_service.py` | 王华川 | 生成 HTML 行程单与 ICS 文件 | 不写外部日历 |
 
@@ -77,5 +77,5 @@
 |---|---|---|
 | 不引入 LangGraph | 用显式状态机实现 ReAct 循环 | 流程图与代码一一对应，便于讲解；失去现成的可视化 trace |
 | 不接真实旅行 API | 全部走夹具 | 演示可复现、零额度风险；真实性由 SRS 的局限说明承担 |
-| 接受 `X-Session-Id` 而非真实登录 | 会话隔离替代身份认证 | 满足 MVP 的归属权校验；不能对外部署 |
+| 用户名与密码登录 | SQLite 保存加盐 scrypt 密码摘要与会话令牌摘要，浏览器使用 HttpOnly Cookie | 用户换设备重新登录后仍能读取自己的行程，退出使当前会话失效 |
 | 计算内核独立于 Web 层 | `/api/v1/calculation/*` 只是薄封装 | 可被测试直接导入，也可被前端单独调用 |
