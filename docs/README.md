@@ -2,6 +2,8 @@
 
 运行与测试见[项目 README](../README.md)，分支命名、提交与合并规则见[协作指南](../CONTRIBUTING.md)。任务分工以[四人分工](04-team-responsibilities.md)为准，进度在组会中同步。
 
+第一次开工先读[开发计划](05-development-plan.md)，按[接口对齐文档 v1.2](../SmartTrip_首轮开发接口规范_v1.2.docx)和[东京三例 JSON](examples/tokyo-first-round.json)开发。[协作总图](开发流程图/01-三人协作总图.png)给出三人的交接顺序。
+
 **基线文档**（改动需全组确认）：
 
 | 资料 | 内容 |

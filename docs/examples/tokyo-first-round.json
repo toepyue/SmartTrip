@@ -1,0 +1,1234 @@
+{
+  "clock_utc": "2026-11-16T00:00:00Z",
+  "create_request": {
+    "raw_goal": "Three days in Tokyo for business, CNY 5000."
+  },
+  "create_response": {
+    "trip_id": "00000000-0000-4000-8000-000000000010",
+    "draft": {
+      "origin": null,
+      "destination": "Tokyo",
+      "start_date": null,
+      "end_date": null,
+      "timezone": "Asia/Tokyo",
+      "budget_amount": "5000.00",
+      "currency": "CNY",
+      "fixed_events": [],
+      "preferences": []
+    },
+    "missing_fields": [
+      "origin",
+      "start_date",
+      "end_date"
+    ]
+  },
+  "confirm_request": {
+    "origin": "Shanghai",
+    "destination": "Tokyo",
+    "start_date": "2026-11-16",
+    "end_date": "2026-11-18",
+    "timezone": "Asia/Tokyo",
+    "budget_amount": "5000.00",
+    "currency": "CNY",
+    "preferences": [
+      "public transit"
+    ],
+    "fixed_events": [
+      {
+        "id": "E-01",
+        "title": "Meeting",
+        "start_utc": "2026-11-17T01:00:00Z",
+        "end_utc": "2026-11-17T02:00:00Z",
+        "tz": "Asia/Tokyo",
+        "location": "Tokyo office",
+        "locked": true
+      }
+    ]
+  },
+  "confirm_response": {
+    "trip_id": "00000000-0000-4000-8000-000000000010",
+    "input_version_id": "00000000-0000-4000-8000-000000000020",
+    "version_num": 1,
+    "status": "confirmed"
+  },
+  "cases": {
+    "baseline": {
+      "options": {
+        "transport": [
+          {
+            "source_id": "T-12",
+            "observed_at": "2026-11-16T00:00:00Z",
+            "expires_at": "2026-11-16T00:30:00Z",
+            "mode": "MOCK",
+            "price": "1800.00",
+            "currency": "CNY",
+            "depart_utc": "2026-11-16T04:30:00Z",
+            "arrive_utc": "2026-11-16T07:30:00Z"
+          }
+        ],
+        "lodging": [
+          {
+            "source_id": "H-07",
+            "observed_at": "2026-11-16T00:00:00Z",
+            "expires_at": "2026-11-16T00:30:00Z",
+            "mode": "MOCK",
+            "price_per_night": "900.00",
+            "nights": 2,
+            "total": "1800.00",
+            "currency": "CNY",
+            "commute_to_office_min": 45,
+            "local_transport_total": "300.00"
+          }
+        ],
+        "routes": [
+          {
+            "source_id": "R-09",
+            "observed_at": "2026-11-16T00:00:00Z",
+            "expires_at": "2026-11-16T01:00:00Z",
+            "mode": "MOCK",
+            "from": "H-07",
+            "to": "Tokyo office",
+            "duration_min": 45
+          },
+          {
+            "source_id": "R-T99",
+            "observed_at": "2026-11-16T00:00:00Z",
+            "expires_at": "2026-11-16T01:00:00Z",
+            "mode": "MOCK",
+            "from": "Airport",
+            "to": "Tokyo office",
+            "duration_min": 45
+          }
+        ],
+        "fx_rates": [
+          {
+            "source_id": "FX-BASE",
+            "observed_at": "2026-11-16T00:00:00Z",
+            "expires_at": "2026-11-17T00:00:00Z",
+            "mode": "MOCK",
+            "from": "CNY",
+            "to": "CNY",
+            "rate": "1.0"
+          },
+          {
+            "source_id": "FX-01",
+            "observed_at": "2026-11-16T00:00:00Z",
+            "expires_at": "2026-11-17T00:00:00Z",
+            "mode": "MOCK",
+            "from": "JPY",
+            "to": "CNY",
+            "rate": "0.048"
+          }
+        ],
+        "budget_defaults": {
+          "meals": {
+            "amount": "600.00",
+            "currency": "CNY"
+          },
+          "contingency": {
+            "amount": "300.00",
+            "currency": "CNY"
+          }
+        }
+      },
+      "validate_request": {
+        "budget": {
+          "base_currency": "CNY",
+          "confirmed_budget": "5000.00",
+          "lines": [
+            {
+              "item_id": "t",
+              "category": "transport",
+              "quantity": 1,
+              "unit_price": "1800.00",
+              "currency": "CNY",
+              "evidence_id": "T-12"
+            },
+            {
+              "item_id": "h",
+              "category": "lodging",
+              "quantity": 1,
+              "unit_price": "1800.00",
+              "currency": "CNY",
+              "evidence_id": "H-07"
+            },
+            {
+              "item_id": "l",
+              "category": "local",
+              "quantity": 1,
+              "unit_price": "300.00",
+              "currency": "CNY",
+              "evidence_id": "R-09"
+            },
+            {
+              "item_id": "m",
+              "category": "meals",
+              "quantity": 1,
+              "unit_price": "600.00",
+              "currency": "CNY",
+              "evidence_id": "MEALS"
+            },
+            {
+              "item_id": "c",
+              "category": "contingency",
+              "quantity": 1,
+              "unit_price": "300.00",
+              "currency": "CNY",
+              "evidence_id": "CONT"
+            }
+          ],
+          "fx_rates": {
+            "CNY": {
+              "rate": "1.0",
+              "evidence_id": "FX-BASE",
+              "observed_at": "2026-11-16T00:00:00Z"
+            },
+            "JPY": {
+              "rate": "0.048",
+              "evidence_id": "FX-01",
+              "observed_at": "2026-11-16T00:00:00Z"
+            }
+          }
+        },
+        "schedule": {
+          "start_date": "2026-11-16",
+          "end_date": "2026-11-18",
+          "timezone": "Asia/Tokyo",
+          "items": [
+            {
+              "item_id": "arrival",
+              "start_utc": "2026-11-16T07:30:00Z",
+              "end_utc": "2026-11-16T07:30:00Z",
+              "tz": "Asia/Tokyo",
+              "location": "Airport",
+              "locked": false
+            },
+            {
+              "item_id": "E-01",
+              "start_utc": "2026-11-17T01:00:00Z",
+              "end_utc": "2026-11-17T02:00:00Z",
+              "tz": "Asia/Tokyo",
+              "location": "Tokyo office",
+              "locked": true
+            }
+          ],
+          "routes": [
+            {
+              "from_item_id": "arrival",
+              "to_item_id": "E-01",
+              "duration_min": 45,
+              "evidence_id": "R-T99"
+            }
+          ],
+          "buffer_min": 15,
+          "required_overnight_dates": [
+            "2026-11-16",
+            "2026-11-17"
+          ],
+          "lodging_stays": [
+            {
+              "stay_id": "H-07@2026-11-16",
+              "date": "2026-11-16",
+              "evidence_id": "H-07"
+            },
+            {
+              "stay_id": "H-07@2026-11-17",
+              "date": "2026-11-17",
+              "evidence_id": "H-07"
+            }
+          ]
+        },
+        "evidence": [
+          {
+            "evidence_id": "T-12",
+            "category": "transport",
+            "observed_at": "2026-11-16T00:00:00Z"
+          },
+          {
+            "evidence_id": "H-07",
+            "category": "lodging",
+            "observed_at": "2026-11-16T00:00:00Z"
+          },
+          {
+            "evidence_id": "R-09",
+            "category": "route",
+            "observed_at": "2026-11-16T00:00:00Z"
+          },
+          {
+            "evidence_id": "R-T99",
+            "category": "route",
+            "observed_at": "2026-11-16T00:00:00Z"
+          },
+          {
+            "evidence_id": "FX-BASE",
+            "category": "fx",
+            "observed_at": "2026-11-16T00:00:00Z"
+          }
+        ]
+      },
+      "queued_run": {
+        "run_id": "00000000-0000-4000-8000-000000000030",
+        "trip_id": "00000000-0000-4000-8000-000000000010",
+        "input_version_id": "00000000-0000-4000-8000-000000000020",
+        "status": "Queued",
+        "planner_mode": "deterministic_demo",
+        "version_id": null,
+        "external_calls_count": 0,
+        "model_calls_count": 0,
+        "repair_attempts": 0,
+        "estimated_cost_usd": "0.00",
+        "failure_reason": null
+      },
+      "terminal_run": {
+        "run_id": "00000000-0000-4000-8000-000000000030",
+        "trip_id": "00000000-0000-4000-8000-000000000010",
+        "input_version_id": "00000000-0000-4000-8000-000000000020",
+        "status": "Completed",
+        "planner_mode": "deterministic_demo",
+        "version_id": "00000000-0000-4000-8000-000000000040",
+        "external_calls_count": 1,
+        "model_calls_count": 0,
+        "repair_attempts": 0,
+        "estimated_cost_usd": "0.00",
+        "failure_reason": null
+      },
+      "version_response": {
+        "trip_id": "00000000-0000-4000-8000-000000000010",
+        "input_version_id": "00000000-0000-4000-8000-000000000020",
+        "version_num": 1,
+        "version_id": "00000000-0000-4000-8000-000000000040",
+        "state": "Candidate",
+        "validation": {
+          "status": "Valid against evidence",
+          "reasons": [],
+          "assumptions": [
+            "Meals and contingency are estimates."
+          ],
+          "input_hash": "e72622fe8fcc10da80b475c29d89f08c0887cdf4a7398f28408a4ece0b90ae0e",
+          "budget": {
+            "status": "pass",
+            "error_code": null,
+            "base_currency": "CNY",
+            "line_totals": [
+              {
+                "item_id": "t",
+                "amount_base": "1800.00"
+              },
+              {
+                "item_id": "h",
+                "amount_base": "1800.00"
+              },
+              {
+                "item_id": "l",
+                "amount_base": "300.00"
+              },
+              {
+                "item_id": "m",
+                "amount_base": "600.00"
+              },
+              {
+                "item_id": "c",
+                "amount_base": "300.00"
+              }
+            ],
+            "category_totals": {
+              "transport": "1800.00",
+              "lodging": "1800.00",
+              "local": "300.00",
+              "meals": "600.00",
+              "contingency": "300.00"
+            },
+            "grand_total": "4800.00",
+            "headroom": "200.00"
+          },
+          "schedule": {
+            "status": "pass",
+            "error_code": null,
+            "rule_results": [
+              {
+                "rule_id": "BR-03.transfer",
+                "status": "pass",
+                "affected_item_ids": [
+                  "arrival",
+                  "E-01"
+                ],
+                "message": null
+              },
+              {
+                "rule_id": "BR-04.overnight",
+                "status": "pass",
+                "affected_item_ids": [],
+                "message": null
+              }
+            ]
+          }
+        },
+        "items": [
+          {
+            "item_id": "arrival",
+            "start_utc": "2026-11-16T07:30:00Z",
+            "end_utc": "2026-11-16T07:30:00Z",
+            "tz": "Asia/Tokyo",
+            "locked": false,
+            "title": "Arrival in Tokyo",
+            "evidence_ids": [
+              "T-12",
+              "R-T99"
+            ]
+          },
+          {
+            "item_id": "E-01",
+            "start_utc": "2026-11-17T01:00:00Z",
+            "end_utc": "2026-11-17T02:00:00Z",
+            "tz": "Asia/Tokyo",
+            "locked": true,
+            "title": "Meeting at Tokyo office",
+            "evidence_ids": []
+          }
+        ],
+        "evidence": [
+          {
+            "source_id": "T-12",
+            "category": "transport",
+            "mode": "MOCK",
+            "observed_at": "2026-11-16T00:00:00Z",
+            "expires_at": "2026-11-16T00:30:00Z",
+            "payload": {
+              "source_id": "T-12",
+              "kind": "flight",
+              "price": "1800.00",
+              "currency": "CNY",
+              "round_trip": true,
+              "note": "首日 12:30 出发 / 16:30 抵达（demo 主选）",
+              "arrive_utc": "2026-11-16T07:30:00Z",
+              "depart_utc": "2026-11-16T04:30:00Z"
+            }
+          },
+          {
+            "source_id": "H-07",
+            "category": "lodging",
+            "mode": "MOCK",
+            "observed_at": "2026-11-16T00:00:00Z",
+            "expires_at": "2026-11-16T00:30:00Z",
+            "payload": {
+              "source_id": "H-07",
+              "price_per_night": "900.00",
+              "nights": 2,
+              "total": "1800.00",
+              "currency": "CNY",
+              "commute_to_office_min": 45,
+              "local_transport_total": "300.00",
+              "note": "通勤 45 分钟、市内交通总计 300（demo 基准）"
+            }
+          },
+          {
+            "source_id": "R-09",
+            "category": "route",
+            "mode": "MOCK",
+            "observed_at": "2026-11-16T00:00:00Z",
+            "expires_at": "2026-11-16T01:00:00Z",
+            "payload": {
+              "source_id": "R-09",
+              "from": "H-07",
+              "to": "Tokyo office",
+              "duration_min": 45
+            }
+          },
+          {
+            "source_id": "R-T99",
+            "category": "route",
+            "mode": "MOCK",
+            "observed_at": "2026-11-16T00:00:00Z",
+            "expires_at": "2026-11-16T01:00:00Z",
+            "payload": {
+              "source_id": "R-T99",
+              "from": "Airport",
+              "to": "Tokyo office",
+              "duration_min": 45
+            }
+          },
+          {
+            "source_id": "FX-BASE",
+            "category": "fx",
+            "mode": "MOCK",
+            "observed_at": "2026-11-16T00:00:00Z",
+            "expires_at": "2026-11-17T00:00:00Z",
+            "payload": {
+              "source_id": "FX-01",
+              "from": "CNY",
+              "to": "CNY",
+              "rate": "1.0"
+            }
+          }
+        ]
+      }
+    },
+    "transfer_conflict": {
+      "options": {
+        "transport": [
+          {
+            "source_id": "T-99",
+            "observed_at": "2026-11-16T00:00:00Z",
+            "expires_at": "2026-11-16T00:30:00Z",
+            "mode": "MOCK",
+            "price": "1800.00",
+            "currency": "CNY",
+            "depart_utc": null,
+            "arrive_utc": "2026-11-17T00:40:00Z"
+          }
+        ],
+        "lodging": [
+          {
+            "source_id": "H-07",
+            "observed_at": "2026-11-16T00:00:00Z",
+            "expires_at": "2026-11-16T00:30:00Z",
+            "mode": "MOCK",
+            "price_per_night": "900.00",
+            "nights": 2,
+            "total": "1800.00",
+            "currency": "CNY",
+            "commute_to_office_min": 45,
+            "local_transport_total": "300.00"
+          }
+        ],
+        "routes": [
+          {
+            "source_id": "R-09",
+            "observed_at": "2026-11-16T00:00:00Z",
+            "expires_at": "2026-11-16T01:00:00Z",
+            "mode": "MOCK",
+            "from": "H-07",
+            "to": "Tokyo office",
+            "duration_min": 45
+          },
+          {
+            "source_id": "R-T99",
+            "observed_at": "2026-11-16T00:00:00Z",
+            "expires_at": "2026-11-16T01:00:00Z",
+            "mode": "MOCK",
+            "from": "Airport",
+            "to": "Tokyo office",
+            "duration_min": 45
+          }
+        ],
+        "fx_rates": [
+          {
+            "source_id": "FX-BASE",
+            "observed_at": "2026-11-16T00:00:00Z",
+            "expires_at": "2026-11-17T00:00:00Z",
+            "mode": "MOCK",
+            "from": "CNY",
+            "to": "CNY",
+            "rate": "1.0"
+          },
+          {
+            "source_id": "FX-01",
+            "observed_at": "2026-11-16T00:00:00Z",
+            "expires_at": "2026-11-17T00:00:00Z",
+            "mode": "MOCK",
+            "from": "JPY",
+            "to": "CNY",
+            "rate": "0.048"
+          }
+        ],
+        "budget_defaults": {
+          "meals": {
+            "amount": "600.00",
+            "currency": "CNY"
+          },
+          "contingency": {
+            "amount": "300.00",
+            "currency": "CNY"
+          }
+        }
+      },
+      "validate_request": {
+        "budget": {
+          "base_currency": "CNY",
+          "confirmed_budget": "5000.00",
+          "lines": [
+            {
+              "item_id": "t",
+              "category": "transport",
+              "quantity": 1,
+              "unit_price": "1800.00",
+              "currency": "CNY",
+              "evidence_id": "T-99"
+            },
+            {
+              "item_id": "h",
+              "category": "lodging",
+              "quantity": 1,
+              "unit_price": "1800.00",
+              "currency": "CNY",
+              "evidence_id": "H-07"
+            },
+            {
+              "item_id": "l",
+              "category": "local",
+              "quantity": 1,
+              "unit_price": "300.00",
+              "currency": "CNY",
+              "evidence_id": "R-09"
+            },
+            {
+              "item_id": "m",
+              "category": "meals",
+              "quantity": 1,
+              "unit_price": "600.00",
+              "currency": "CNY",
+              "evidence_id": "MEALS"
+            },
+            {
+              "item_id": "c",
+              "category": "contingency",
+              "quantity": 1,
+              "unit_price": "300.00",
+              "currency": "CNY",
+              "evidence_id": "CONT"
+            }
+          ],
+          "fx_rates": {
+            "CNY": {
+              "rate": "1.0",
+              "evidence_id": "FX-BASE",
+              "observed_at": "2026-11-16T00:00:00Z"
+            },
+            "JPY": {
+              "rate": "0.048",
+              "evidence_id": "FX-01",
+              "observed_at": "2026-11-16T00:00:00Z"
+            }
+          }
+        },
+        "schedule": {
+          "start_date": "2026-11-16",
+          "end_date": "2026-11-18",
+          "timezone": "Asia/Tokyo",
+          "items": [
+            {
+              "item_id": "arrival",
+              "start_utc": "2026-11-17T00:40:00Z",
+              "end_utc": "2026-11-17T00:40:00Z",
+              "tz": "Asia/Tokyo",
+              "location": "Airport",
+              "locked": false
+            },
+            {
+              "item_id": "E-01",
+              "start_utc": "2026-11-17T01:00:00Z",
+              "end_utc": "2026-11-17T02:00:00Z",
+              "tz": "Asia/Tokyo",
+              "location": "Tokyo office",
+              "locked": true
+            }
+          ],
+          "routes": [
+            {
+              "from_item_id": "arrival",
+              "to_item_id": "E-01",
+              "duration_min": 45,
+              "evidence_id": "R-T99"
+            }
+          ],
+          "buffer_min": 15,
+          "required_overnight_dates": [
+            "2026-11-16",
+            "2026-11-17"
+          ],
+          "lodging_stays": [
+            {
+              "stay_id": "H-07@2026-11-16",
+              "date": "2026-11-16",
+              "evidence_id": "H-07"
+            },
+            {
+              "stay_id": "H-07@2026-11-17",
+              "date": "2026-11-17",
+              "evidence_id": "H-07"
+            }
+          ]
+        },
+        "evidence": [
+          {
+            "evidence_id": "T-99",
+            "category": "transport",
+            "observed_at": "2026-11-16T00:00:00Z"
+          },
+          {
+            "evidence_id": "H-07",
+            "category": "lodging",
+            "observed_at": "2026-11-16T00:00:00Z"
+          },
+          {
+            "evidence_id": "R-09",
+            "category": "route",
+            "observed_at": "2026-11-16T00:00:00Z"
+          },
+          {
+            "evidence_id": "R-T99",
+            "category": "route",
+            "observed_at": "2026-11-16T00:00:00Z"
+          },
+          {
+            "evidence_id": "FX-BASE",
+            "category": "fx",
+            "observed_at": "2026-11-16T00:00:00Z"
+          }
+        ]
+      },
+      "queued_run": {
+        "run_id": "00000000-0000-4000-8000-000000000031",
+        "trip_id": "00000000-0000-4000-8000-000000000010",
+        "input_version_id": "00000000-0000-4000-8000-000000000020",
+        "status": "Queued",
+        "planner_mode": "deterministic_demo",
+        "version_id": null,
+        "external_calls_count": 0,
+        "model_calls_count": 0,
+        "repair_attempts": 0,
+        "estimated_cost_usd": "0.00",
+        "failure_reason": null
+      },
+      "terminal_run": {
+        "run_id": "00000000-0000-4000-8000-000000000031",
+        "trip_id": "00000000-0000-4000-8000-000000000010",
+        "input_version_id": "00000000-0000-4000-8000-000000000020",
+        "status": "Needs attention",
+        "planner_mode": "deterministic_demo",
+        "version_id": "00000000-0000-4000-8000-000000000041",
+        "external_calls_count": 1,
+        "model_calls_count": 0,
+        "repair_attempts": 0,
+        "estimated_cost_usd": "0.00",
+        "failure_reason": "Earliest arrival is 10:40; the locked meeting starts at 10:00."
+      },
+      "version_response": {
+        "trip_id": "00000000-0000-4000-8000-000000000010",
+        "input_version_id": "00000000-0000-4000-8000-000000000020",
+        "version_num": 2,
+        "version_id": "00000000-0000-4000-8000-000000000041",
+        "state": "Candidate",
+        "validation": {
+          "status": "Invalid",
+          "reasons": [
+            "Earliest arrival is 10:40; the locked meeting starts at 10:00."
+          ],
+          "assumptions": [
+            "Meals and contingency are estimates."
+          ],
+          "input_hash": "fd3de942e1f13961cd4dbbd5b508550c4e83755a7c2caf1d2287b5e9dad23690",
+          "budget": {
+            "status": "pass",
+            "error_code": null,
+            "base_currency": "CNY",
+            "line_totals": [
+              {
+                "item_id": "t",
+                "amount_base": "1800.00"
+              },
+              {
+                "item_id": "h",
+                "amount_base": "1800.00"
+              },
+              {
+                "item_id": "l",
+                "amount_base": "300.00"
+              },
+              {
+                "item_id": "m",
+                "amount_base": "600.00"
+              },
+              {
+                "item_id": "c",
+                "amount_base": "300.00"
+              }
+            ],
+            "category_totals": {
+              "transport": "1800.00",
+              "lodging": "1800.00",
+              "local": "300.00",
+              "meals": "600.00",
+              "contingency": "300.00"
+            },
+            "grand_total": "4800.00",
+            "headroom": "200.00"
+          },
+          "schedule": {
+            "status": "fail",
+            "error_code": null,
+            "rule_results": [
+              {
+                "rule_id": "BR-03.transfer",
+                "status": "fail",
+                "affected_item_ids": [
+                  "arrival",
+                  "E-01"
+                ],
+                "message": "Earliest arrival is 10:40; the locked meeting starts at 10:00."
+              },
+              {
+                "rule_id": "BR-04.overnight",
+                "status": "pass",
+                "affected_item_ids": [],
+                "message": null
+              }
+            ]
+          }
+        },
+        "items": [
+          {
+            "item_id": "arrival",
+            "start_utc": "2026-11-17T00:40:00Z",
+            "end_utc": "2026-11-17T00:40:00Z",
+            "tz": "Asia/Tokyo",
+            "locked": false,
+            "title": "Arrival in Tokyo",
+            "evidence_ids": [
+              "T-99",
+              "R-T99"
+            ]
+          },
+          {
+            "item_id": "E-01",
+            "start_utc": "2026-11-17T01:00:00Z",
+            "end_utc": "2026-11-17T02:00:00Z",
+            "tz": "Asia/Tokyo",
+            "locked": true,
+            "title": "Meeting at Tokyo office",
+            "evidence_ids": []
+          }
+        ],
+        "evidence": [
+          {
+            "source_id": "T-99",
+            "category": "transport",
+            "mode": "MOCK",
+            "observed_at": "2026-11-16T00:00:00Z",
+            "expires_at": "2026-11-16T00:30:00Z",
+            "payload": {
+              "source_id": "T-99",
+              "kind": "flight",
+              "price": "1800.00",
+              "currency": "CNY",
+              "round_trip": true,
+              "note": "会议当日 09:40 抵达，专用于 AT-05 换乘失败用例",
+              "arrive_utc": "2026-11-17T00:40:00Z",
+              "depart_utc": null
+            }
+          },
+          {
+            "source_id": "H-07",
+            "category": "lodging",
+            "mode": "MOCK",
+            "observed_at": "2026-11-16T00:00:00Z",
+            "expires_at": "2026-11-16T00:30:00Z",
+            "payload": {
+              "source_id": "H-07",
+              "price_per_night": "900.00",
+              "nights": 2,
+              "total": "1800.00",
+              "currency": "CNY",
+              "commute_to_office_min": 45,
+              "local_transport_total": "300.00",
+              "note": "通勤 45 分钟、市内交通总计 300（demo 基准）"
+            }
+          },
+          {
+            "source_id": "R-09",
+            "category": "route",
+            "mode": "MOCK",
+            "observed_at": "2026-11-16T00:00:00Z",
+            "expires_at": "2026-11-16T01:00:00Z",
+            "payload": {
+              "source_id": "R-09",
+              "from": "H-07",
+              "to": "Tokyo office",
+              "duration_min": 45
+            }
+          },
+          {
+            "source_id": "R-T99",
+            "category": "route",
+            "mode": "MOCK",
+            "observed_at": "2026-11-16T00:00:00Z",
+            "expires_at": "2026-11-16T01:00:00Z",
+            "payload": {
+              "source_id": "R-T99",
+              "from": "Airport",
+              "to": "Tokyo office",
+              "duration_min": 45
+            }
+          },
+          {
+            "source_id": "FX-BASE",
+            "category": "fx",
+            "mode": "MOCK",
+            "observed_at": "2026-11-16T00:00:00Z",
+            "expires_at": "2026-11-17T00:00:00Z",
+            "payload": {
+              "source_id": "FX-01",
+              "from": "CNY",
+              "to": "CNY",
+              "rate": "1.0"
+            }
+          }
+        ]
+      }
+    },
+    "missing_fx": {
+      "options": {
+        "transport": [
+          {
+            "source_id": "T-12",
+            "observed_at": "2026-11-16T00:00:00Z",
+            "expires_at": "2026-11-16T00:30:00Z",
+            "mode": "MOCK",
+            "price": "1800.00",
+            "currency": "CNY",
+            "depart_utc": "2026-11-16T04:30:00Z",
+            "arrive_utc": "2026-11-16T07:30:00Z"
+          }
+        ],
+        "lodging": [
+          {
+            "source_id": "H-07",
+            "observed_at": "2026-11-16T00:00:00Z",
+            "expires_at": "2026-11-16T00:30:00Z",
+            "mode": "MOCK",
+            "price_per_night": "900.00",
+            "nights": 2,
+            "total": "1800.00",
+            "currency": "CNY",
+            "commute_to_office_min": 45,
+            "local_transport_total": "300.00"
+          }
+        ],
+        "routes": [
+          {
+            "source_id": "R-09",
+            "observed_at": "2026-11-16T00:00:00Z",
+            "expires_at": "2026-11-16T01:00:00Z",
+            "mode": "MOCK",
+            "from": "H-07",
+            "to": "Tokyo office",
+            "duration_min": 45
+          },
+          {
+            "source_id": "R-T99",
+            "observed_at": "2026-11-16T00:00:00Z",
+            "expires_at": "2026-11-16T01:00:00Z",
+            "mode": "MOCK",
+            "from": "Airport",
+            "to": "Tokyo office",
+            "duration_min": 45
+          }
+        ],
+        "fx_rates": [
+          {
+            "source_id": "FX-01",
+            "observed_at": "2026-11-16T00:00:00Z",
+            "expires_at": "2026-11-17T00:00:00Z",
+            "mode": "MOCK",
+            "from": "JPY",
+            "to": "CNY",
+            "rate": "0.048"
+          }
+        ],
+        "budget_defaults": {
+          "meals": {
+            "amount": "600.00",
+            "currency": "CNY"
+          },
+          "contingency": {
+            "amount": "300.00",
+            "currency": "CNY"
+          }
+        }
+      },
+      "validate_request": {
+        "budget": {
+          "base_currency": "CNY",
+          "confirmed_budget": "5000.00",
+          "lines": [
+            {
+              "item_id": "t",
+              "category": "transport",
+              "quantity": 1,
+              "unit_price": "1800.00",
+              "currency": "CNY",
+              "evidence_id": "T-12"
+            },
+            {
+              "item_id": "h",
+              "category": "lodging",
+              "quantity": 1,
+              "unit_price": "1800.00",
+              "currency": "CNY",
+              "evidence_id": "H-07"
+            },
+            {
+              "item_id": "l",
+              "category": "local",
+              "quantity": 1,
+              "unit_price": "300.00",
+              "currency": "CNY",
+              "evidence_id": "R-09"
+            },
+            {
+              "item_id": "m",
+              "category": "meals",
+              "quantity": 1,
+              "unit_price": "600.00",
+              "currency": "CNY",
+              "evidence_id": "MEALS"
+            },
+            {
+              "item_id": "c",
+              "category": "contingency",
+              "quantity": 1,
+              "unit_price": "300.00",
+              "currency": "CNY",
+              "evidence_id": "CONT"
+            }
+          ],
+          "fx_rates": {
+            "JPY": {
+              "rate": "0.048",
+              "evidence_id": "FX-01",
+              "observed_at": "2026-11-16T00:00:00Z"
+            }
+          }
+        },
+        "schedule": {
+          "start_date": "2026-11-16",
+          "end_date": "2026-11-18",
+          "timezone": "Asia/Tokyo",
+          "items": [
+            {
+              "item_id": "arrival",
+              "start_utc": "2026-11-16T07:30:00Z",
+              "end_utc": "2026-11-16T07:30:00Z",
+              "tz": "Asia/Tokyo",
+              "location": "Airport",
+              "locked": false
+            },
+            {
+              "item_id": "E-01",
+              "start_utc": "2026-11-17T01:00:00Z",
+              "end_utc": "2026-11-17T02:00:00Z",
+              "tz": "Asia/Tokyo",
+              "location": "Tokyo office",
+              "locked": true
+            }
+          ],
+          "routes": [
+            {
+              "from_item_id": "arrival",
+              "to_item_id": "E-01",
+              "duration_min": 45,
+              "evidence_id": "R-T99"
+            }
+          ],
+          "buffer_min": 15,
+          "required_overnight_dates": [
+            "2026-11-16",
+            "2026-11-17"
+          ],
+          "lodging_stays": [
+            {
+              "stay_id": "H-07@2026-11-16",
+              "date": "2026-11-16",
+              "evidence_id": "H-07"
+            },
+            {
+              "stay_id": "H-07@2026-11-17",
+              "date": "2026-11-17",
+              "evidence_id": "H-07"
+            }
+          ]
+        },
+        "evidence": [
+          {
+            "evidence_id": "T-12",
+            "category": "transport",
+            "observed_at": "2026-11-16T00:00:00Z"
+          },
+          {
+            "evidence_id": "H-07",
+            "category": "lodging",
+            "observed_at": "2026-11-16T00:00:00Z"
+          },
+          {
+            "evidence_id": "R-09",
+            "category": "route",
+            "observed_at": "2026-11-16T00:00:00Z"
+          },
+          {
+            "evidence_id": "R-T99",
+            "category": "route",
+            "observed_at": "2026-11-16T00:00:00Z"
+          }
+        ]
+      },
+      "queued_run": {
+        "run_id": "00000000-0000-4000-8000-000000000032",
+        "trip_id": "00000000-0000-4000-8000-000000000010",
+        "input_version_id": "00000000-0000-4000-8000-000000000020",
+        "status": "Queued",
+        "planner_mode": "deterministic_demo",
+        "version_id": null,
+        "external_calls_count": 0,
+        "model_calls_count": 0,
+        "repair_attempts": 0,
+        "estimated_cost_usd": "0.00",
+        "failure_reason": null
+      },
+      "terminal_run": {
+        "run_id": "00000000-0000-4000-8000-000000000032",
+        "trip_id": "00000000-0000-4000-8000-000000000010",
+        "input_version_id": "00000000-0000-4000-8000-000000000020",
+        "status": "Needs attention",
+        "planner_mode": "deterministic_demo",
+        "version_id": "00000000-0000-4000-8000-000000000042",
+        "external_calls_count": 1,
+        "model_calls_count": 0,
+        "repair_attempts": 0,
+        "estimated_cost_usd": "0.00",
+        "failure_reason": "Missing the CNY exchange rate."
+      },
+      "version_response": {
+        "trip_id": "00000000-0000-4000-8000-000000000010",
+        "input_version_id": "00000000-0000-4000-8000-000000000020",
+        "version_num": 3,
+        "version_id": "00000000-0000-4000-8000-000000000042",
+        "state": "Candidate",
+        "validation": {
+          "status": "Needs attention",
+          "reasons": [
+            "Missing the CNY exchange rate."
+          ],
+          "assumptions": [
+            "Meals and contingency are estimates."
+          ],
+          "input_hash": "3c055d0674a5ad87f7358c0f2d900c9952ad746bb7c7d77cafb9b2611bd17318",
+          "budget": {
+            "status": "unknown",
+            "error_code": "UNKNOWN_FX",
+            "base_currency": "CNY",
+            "line_totals": [],
+            "category_totals": {},
+            "grand_total": null,
+            "headroom": null
+          },
+          "schedule": {
+            "status": "pass",
+            "error_code": null,
+            "rule_results": [
+              {
+                "rule_id": "BR-03.transfer",
+                "status": "pass",
+                "affected_item_ids": [
+                  "arrival",
+                  "E-01"
+                ],
+                "message": null
+              },
+              {
+                "rule_id": "BR-04.overnight",
+                "status": "pass",
+                "affected_item_ids": [],
+                "message": null
+              }
+            ]
+          }
+        },
+        "items": [
+          {
+            "item_id": "arrival",
+            "start_utc": "2026-11-16T07:30:00Z",
+            "end_utc": "2026-11-16T07:30:00Z",
+            "tz": "Asia/Tokyo",
+            "locked": false,
+            "title": "Arrival in Tokyo",
+            "evidence_ids": [
+              "T-12",
+              "R-T99"
+            ]
+          },
+          {
+            "item_id": "E-01",
+            "start_utc": "2026-11-17T01:00:00Z",
+            "end_utc": "2026-11-17T02:00:00Z",
+            "tz": "Asia/Tokyo",
+            "locked": true,
+            "title": "Meeting at Tokyo office",
+            "evidence_ids": []
+          }
+        ],
+        "evidence": [
+          {
+            "source_id": "T-12",
+            "category": "transport",
+            "mode": "MOCK",
+            "observed_at": "2026-11-16T00:00:00Z",
+            "expires_at": "2026-11-16T00:30:00Z",
+            "payload": {
+              "source_id": "T-12",
+              "kind": "flight",
+              "price": "1800.00",
+              "currency": "CNY",
+              "round_trip": true,
+              "note": "首日 12:30 出发 / 16:30 抵达（demo 主选）",
+              "arrive_utc": "2026-11-16T07:30:00Z",
+              "depart_utc": "2026-11-16T04:30:00Z"
+            }
+          },
+          {
+            "source_id": "H-07",
+            "category": "lodging",
+            "mode": "MOCK",
+            "observed_at": "2026-11-16T00:00:00Z",
+            "expires_at": "2026-11-16T00:30:00Z",
+            "payload": {
+              "source_id": "H-07",
+              "price_per_night": "900.00",
+              "nights": 2,
+              "total": "1800.00",
+              "currency": "CNY",
+              "commute_to_office_min": 45,
+              "local_transport_total": "300.00",
+              "note": "通勤 45 分钟、市内交通总计 300（demo 基准）"
+            }
+          },
+          {
+            "source_id": "R-09",
+            "category": "route",
+            "mode": "MOCK",
+            "observed_at": "2026-11-16T00:00:00Z",
+            "expires_at": "2026-11-16T01:00:00Z",
+            "payload": {
+              "source_id": "R-09",
+              "from": "H-07",
+              "to": "Tokyo office",
+              "duration_min": 45
+            }
+          },
+          {
+            "source_id": "R-T99",
+            "category": "route",
+            "mode": "MOCK",
+            "observed_at": "2026-11-16T00:00:00Z",
+            "expires_at": "2026-11-16T01:00:00Z",
+            "payload": {
+              "source_id": "R-T99",
+              "from": "Airport",
+              "to": "Tokyo office",
+              "duration_min": 45
+            }
+          }
+        ]
+      }
+    }
+  }
+}
