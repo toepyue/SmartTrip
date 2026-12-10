@@ -5,7 +5,7 @@
 （CLAUDE.md 第 1 节）的实现。
 
 候选选择规则（确定性）：
-  - 交通：取价格最低的候选（东京 demo 为 T-12，1800.00）
+  - 交通：取价格最低且有抵达时刻的候选（东京 demo 为 T-12，1800.00）
   - 住宿：取两晚合计最低的候选（东京 demo 为 H-07，1800.00）
 费用映射见 docs/09「东京数据从夹具到计算的映射」。
 """
@@ -34,6 +34,7 @@ from app.calculation.schemas import (
     EvidenceFreshness,
     FxRate,
     LodgingStay,
+    RouteEvidence,
     TimedItem,
     ValidateItineraryRequest,
 )
@@ -44,6 +45,9 @@ MEALS_EVIDENCE_ID = "MEALS"
 CONTINGENCY_EVIDENCE_ID = "CONT"
 # 市内交通金额沿用对应路线的证据 ID（H-07 为 R-09，H-09 为 R-08）
 LOCAL_TRANSPORT_FALLBACK_EVIDENCE_ID = "R-09"
+ASSUMPTIONS = ["Meals and contingency are estimates."]
+ARRIVAL_ITEM_ID = "arrival"
+ARRIVAL_LOCATION = "Airport"
 
 _META_FIELDS = {"source_id", "observed_at", "expires_at", "mode"}
 
@@ -63,6 +67,13 @@ def _decimal(value: str | None) -> Decimal | None:
         return None
 
 
+def _event_title(event) -> str:
+    """固定日程标题：用户常只填 "Meeting"，展示时补上地点。"""
+    if not event.location or event.location.casefold() in event.title.casefold():
+        return event.title
+    return f"{event.title} at {event.location}"
+
+
 class DeterministicPlanner:
     """确定性规划器：把候选转换为可校验的预算/日程，产出候选草案。"""
 
@@ -75,7 +86,7 @@ class DeterministicPlanner:
         transport = self._pick_transport(options.transport)
         lodging = self._pick_lodging(options.lodging)
         if transport is None or lodging is None:
-            raise ValueError("候选人不足，无法组装行程方案")
+            raise ValueError("Not enough candidates to assemble an itinerary.")
 
         repair_attempts = 0
         draft = self._assemble(confirmed, options, transport, lodging, now)
@@ -100,7 +111,8 @@ class DeterministicPlanner:
         priced = [t for t in transports if _decimal(t.price) is not None]
         if not priced:
             return None
-        return min(priced, key=lambda t: _decimal(t.price))
+        with_arrival = [t for t in priced if t.arrive_utc is not None]
+        return min(with_arrival or priced, key=lambda t: _decimal(t.price))
 
     @staticmethod
     def _pick_lodging(lodgings: list[Lodging]) -> Lodging | None:
@@ -120,15 +132,18 @@ class DeterministicPlanner:
         now: datetime | None,
     ) -> Draft:
         commute = self._commute_route(options.routes, lodging.source_id)
+        arrival = self._arrival_route(options.routes, confirmed)
         budget = self._build_budget(confirmed, options, transport, lodging, commute)
-        schedule = self._build_schedule(confirmed, lodging)
-        evidence = self._build_evidence(confirmed, options, transport, lodging, commute)
+        schedule = self._build_schedule(confirmed, lodging, transport, arrival)
+        evidence = self._build_evidence(confirmed, options, transport, lodging, commute, arrival)
         validation = validate_itinerary(
             ValidateItineraryRequest(budget=budget, schedule=schedule, evidence=evidence),
             now=now,
         )
-        items = self._build_items(confirmed)
-        sources = self._build_sources(confirmed, options, transport, lodging, commute)
+        # 餐饮与应急金是显式估算（BR-01 / docs/09），在报告 assumptions 中说明。
+        validation = validation.model_copy(update={"assumptions": list(ASSUMPTIONS)})
+        items = self._build_items(confirmed, transport, arrival)
+        sources = self._build_sources(confirmed, options, transport, lodging, commute, arrival)
         return Draft(items=items, validation=validation, evidence=sources)
 
     def _build_budget(
@@ -167,9 +182,25 @@ class DeterministicPlanner:
         return result
 
     def _build_schedule(
-        self, confirmed: ConfirmedInput, lodging: Lodging
+        self,
+        confirmed: ConfirmedInput,
+        lodging: Lodging,
+        transport: Transport,
+        arrival: Route | None,
     ) -> CheckScheduleRequest:
-        items = [
+        items: list[TimedItem] = []
+        if transport.arrive_utc is not None:
+            items.append(
+                TimedItem(
+                    item_id=ARRIVAL_ITEM_ID,
+                    start_utc=transport.arrive_utc,
+                    end_utc=transport.arrive_utc,
+                    tz=confirmed.timezone,
+                    location=ARRIVAL_LOCATION,
+                    locked=False,
+                )
+            )
+        items.extend(
             TimedItem(
                 item_id=fe.id,
                 start_utc=fe.start_utc,
@@ -179,7 +210,20 @@ class DeterministicPlanner:
                 locked=fe.locked,
             )
             for fe in confirmed.fixed_events
-        ]
+        )
+
+        routes: list[RouteEvidence] = []
+        if arrival is not None and transport.arrive_utc is not None and confirmed.fixed_events:
+            first_event = min(confirmed.fixed_events, key=lambda fe: fe.start_utc)
+            routes.append(
+                RouteEvidence(
+                    from_item_id=ARRIVAL_ITEM_ID,
+                    to_item_id=first_event.id,
+                    duration_min=arrival.duration_min,
+                    evidence_id=arrival.source_id,
+                )
+            )
+
         overnight_dates = self._overnight_dates(confirmed.start_date, confirmed.end_date)
         stays = [
             LodgingStay(stay_id=f"{lodging.source_id}@{d}", date=d, evidence_id=lodging.source_id)
@@ -190,7 +234,7 @@ class DeterministicPlanner:
             end_date=confirmed.end_date,
             timezone=confirmed.timezone,
             items=items,
-            routes=[],
+            routes=routes,
             buffer_min=15,
             required_overnight_dates=overnight_dates,
             lodging_stays=stays,
@@ -214,6 +258,7 @@ class DeterministicPlanner:
         transport: Transport,
         lodging: Lodging,
         commute: Route | None,
+        arrival: Route | None,
     ) -> list[EvidenceFreshness]:
         evidence = [
             EvidenceFreshness(evidence_id=transport.source_id, category="transport", observed_at=transport.observed_at),
@@ -221,6 +266,8 @@ class DeterministicPlanner:
         ]
         if commute is not None:
             evidence.append(EvidenceFreshness(evidence_id=commute.source_id, category="route", observed_at=commute.observed_at))
+        if arrival is not None:
+            evidence.append(EvidenceFreshness(evidence_id=arrival.source_id, category="route", observed_at=arrival.observed_at))
         base_fx = self._base_fx(confirmed.currency, options.fx_rates)
         if base_fx is not None:
             evidence.append(EvidenceFreshness(evidence_id="FX-BASE", category="fx", observed_at=base_fx.observed_at))
@@ -234,19 +281,49 @@ class DeterministicPlanner:
         return None
 
     @staticmethod
+    def _arrival_route(routes: list[Route], confirmed: ConfirmedInput) -> Route | None:
+        first_event = min(confirmed.fixed_events, key=lambda fe: fe.start_utc, default=None)
+        office = first_event.location if first_event is not None else None
+        for r in routes:
+            if r.from_.casefold() != ARRIVAL_LOCATION.casefold():
+                continue
+            if office is None or r.to.casefold() == office.casefold():
+                return r
+        return None
+
+    @staticmethod
     def _base_fx(base_currency: str, fx_rates: list[Fx]) -> Fx | None:
         for fx in fx_rates:
             if fx.from_ == fx.to == base_currency:
                 return fx
         return None
 
-    def _build_items(self, confirmed: ConfirmedInput) -> list[VersionItem]:
-        # 首轮时间轴仅呈现固定日程；交通时刻待孙补结构化时刻后再纳入
-        # （需同步处理跨夜换乘，避免被误判为缺路线）。
-        return [
+    def _build_items(
+        self,
+        confirmed: ConfirmedInput,
+        transport: Transport,
+        arrival: Route | None,
+    ) -> list[VersionItem]:
+        items: list[VersionItem] = []
+        if transport.arrive_utc is not None:
+            evidence_ids = [transport.source_id]
+            if arrival is not None:
+                evidence_ids.append(arrival.source_id)
+            items.append(
+                VersionItem(
+                    item_id=ARRIVAL_ITEM_ID,
+                    title=f"Arrival in {confirmed.destination}",
+                    start_utc=transport.arrive_utc,
+                    end_utc=transport.arrive_utc,
+                    tz=confirmed.timezone,
+                    locked=False,
+                    evidence_ids=evidence_ids,
+                )
+            )
+        items.extend(
             VersionItem(
                 item_id=fe.id,
-                title=fe.title,
+                title=_event_title(fe),
                 start_utc=fe.start_utc,
                 end_utc=fe.end_utc,
                 tz=fe.tz,
@@ -254,7 +331,8 @@ class DeterministicPlanner:
                 evidence_ids=[],
             )
             for fe in confirmed.fixed_events
-        ]
+        )
+        return sorted(items, key=lambda item: item.start_utc)
 
     def _build_sources(
         self,
@@ -263,6 +341,7 @@ class DeterministicPlanner:
         transport: Transport,
         lodging: Lodging,
         commute: Route | None,
+        arrival: Route | None,
     ) -> list[Source]:
         sources = [
             self._source(transport, "transport"),
@@ -270,6 +349,8 @@ class DeterministicPlanner:
         ]
         if commute is not None:
             sources.append(self._source(commute, "route"))
+        if arrival is not None:
+            sources.append(self._source(arrival, "route"))
         base_fx = self._base_fx(confirmed.currency, options.fx_rates)
         if base_fx is not None:
             sources.append(self._source(base_fx, "fx"))
@@ -277,11 +358,14 @@ class DeterministicPlanner:
 
     @staticmethod
     def _source(candidate: Meta, category: str) -> Source:
-        payload = {
-            k: v
-            for k, v in candidate.model_dump(mode="json").items()
-            if k not in _META_FIELDS and v is not None
-        }
+        if candidate.raw:
+            payload = dict(candidate.raw)
+        else:
+            payload = {
+                k: v
+                for k, v in candidate.model_dump(mode="json").items()
+                if k not in _META_FIELDS and v is not None
+            }
         return Source(
             source_id=candidate.source_id,
             observed_at=candidate.observed_at,

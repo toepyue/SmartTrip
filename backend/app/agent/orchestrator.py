@@ -40,8 +40,9 @@ class AgentOrchestrator:
         input_version_id: str,
         confirmed: ConfirmedInput,
         now: datetime | None = None,
+        run_id: str | None = None,
     ) -> tuple[Run, Draft | None]:
-        run_id = str(uuid.uuid4())
+        run_id = run_id or str(uuid.uuid4())
         run = Run(
             run_id=run_id,
             trip_id=trip_id,
@@ -79,10 +80,10 @@ class AgentOrchestrator:
     def _load(self, run_id: str, run: Run, confirmed: ConfirmedInput) -> DemoOptions:
         if run_id in self._canceled:
             run.status = "Canceled"
-            raise RunEnvelopeExceeded("运行已停止")
+            raise RunEnvelopeExceeded("Run stopped.")
         self._check_envelope(run)
         if self.load_options is None:
-            raise RuntimeError("未注入 load_options 适配器")
+            raise RuntimeError("No load_options adapter was injected.")
         return self.load_options(
             confirmed.origin,
             confirmed.destination,
@@ -93,4 +94,4 @@ class AgentOrchestrator:
 
     def _check_envelope(self, run: Run) -> None:
         if run.external_calls_count >= settings.max_external_calls_per_run:
-            raise RunEnvelopeExceeded("超出单次运行外部调用上限")
+            raise RunEnvelopeExceeded("External call limit exceeded.")

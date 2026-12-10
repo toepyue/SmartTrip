@@ -55,11 +55,11 @@ def check_schedule(request: CheckScheduleRequest) -> CheckScheduleResponse:
     try:
         trip_tz = ZoneInfo(request.timezone)
     except (ZoneInfoNotFoundError, ValueError):
-        return _invalid_time(f"无效时区 {request.timezone}")
+        return _invalid_time(f"Invalid timezone {request.timezone}.")
     trip_start = _parse_naive_date(request.start_date)
     trip_end = _parse_naive_date(request.end_date)
     if trip_start is None or trip_end is None or trip_end < trip_start:
-        return _invalid_time("行程起止日期非法")
+        return _invalid_time("Invalid trip dates.")
 
     # 1) 解析每个条目的 UTC 时间与时区（BR-02）
     parsed: dict[str, tuple[datetime, datetime]] = {}
@@ -67,16 +67,16 @@ def check_schedule(request: CheckScheduleRequest) -> CheckScheduleResponse:
         try:
             ZoneInfo(item.tz)
         except (ZoneInfoNotFoundError, ValueError):
-            return _invalid_time("条目时区非法", item.item_id)
+            return _invalid_time("Invalid item timezone.", item.item_id)
         start = _parse_utc(item.start_utc)
         end = _parse_utc(item.end_utc)
         if start is None or end is None:
-            return _invalid_time("条目时间非法", item.item_id)
+            return _invalid_time("Invalid item time.", item.item_id)
         if end < start:
-            return _invalid_time("结束时间早于开始时间", item.item_id)
+            return _invalid_time("End time precedes start time.", item.item_id)
         parsed[item.item_id] = (start, end)
 
-    # 2) 越界校验（BR-02.boundary）
+    # 2) 越界校验（BR-02.boundary）：仅在失败时列出，避免报告被通过项淹没。
     for item in request.items:
         start, end = parsed[item.item_id]
         local_start = start.astimezone(trip_tz).date()
@@ -85,31 +85,23 @@ def check_schedule(request: CheckScheduleRequest) -> CheckScheduleResponse:
             rule_results.append(
                 RuleResult(
                     rule_id="BR-02.boundary", status="fail",
-                    affected_item_ids=[item.item_id], message="条目超出行程起止边界",
+                    affected_item_ids=[item.item_id], message="Item is outside the trip dates.",
                 )
-            )
-        else:
-            rule_results.append(
-                RuleResult(rule_id="BR-02.boundary", status="pass", affected_item_ids=[item.item_id])
             )
 
     # 3) 时间重叠（BR-02.overlap）
-    has_overlap = False
     for i in range(len(request.items)):
         for j in range(i + 1, len(request.items)):
             a, b = request.items[i], request.items[j]
             s1, e1 = parsed[a.item_id]
             s2, e2 = parsed[b.item_id]
             if s1 < e2 and s2 < e1:
-                has_overlap = True
                 rule_results.append(
                     RuleResult(
                         rule_id="BR-02.overlap", status="fail",
-                        affected_item_ids=[a.item_id, b.item_id], message="条目时间重叠",
+                        affected_item_ids=[a.item_id, b.item_id], message="Items overlap.",
                     )
                 )
-    if not has_overlap:
-        rule_results.append(RuleResult(rule_id="BR-02.overlap", status="pass"))
 
     # 4) 换乘缓冲（BR-03.transfer）
     routes_map = {(r.from_item_id, r.to_item_id): r.duration_min for r in request.routes}
@@ -123,7 +115,7 @@ def check_schedule(request: CheckScheduleRequest) -> CheckScheduleResponse:
                 rule_results.append(
                     RuleResult(
                         rule_id="BR-03.transfer", status="unknown",
-                        affected_item_ids=[prev.item_id, nxt.item_id], message="缺少路线耗时",
+                        affected_item_ids=[prev.item_id, nxt.item_id], message="Missing route time.",
                     )
                 )
                 continue
@@ -131,10 +123,18 @@ def check_schedule(request: CheckScheduleRequest) -> CheckScheduleResponse:
                 minutes=duration + request.buffer_min
             )
             if parsed[nxt.item_id][0] < required_start:
+                item_tz = ZoneInfo(nxt.tz)
+                earliest = required_start.astimezone(item_tz).strftime("%H:%M")
+                scheduled = parsed[nxt.item_id][0].astimezone(item_tz).strftime("%H:%M")
+                message = (
+                    f"Earliest arrival is {earliest}; the locked meeting starts at {scheduled}."
+                    if nxt.locked
+                    else f"Earliest arrival is {earliest}; the next item starts at {scheduled}."
+                )
                 rule_results.append(
                     RuleResult(
                         rule_id="BR-03.transfer", status="fail",
-                        affected_item_ids=[prev.item_id, nxt.item_id], message="换乘缓冲不足",
+                        affected_item_ids=[prev.item_id, nxt.item_id], message=message,
                     )
                 )
             else:
@@ -153,7 +153,7 @@ def check_schedule(request: CheckScheduleRequest) -> CheckScheduleResponse:
             rule_results.append(
                 RuleResult(
                     rule_id="BR-04.overnight", status="fail",
-                    message=f"缺少过夜住宿：{', '.join(missing)}",
+                    message=f"Missing lodging for {', '.join(missing)}.",
                 )
             )
         else:

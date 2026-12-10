@@ -46,9 +46,15 @@
 
 三例都保存候选并返回 `version_id`；业务不可行也要展示原因。其他已取消或失败且无版本的运行只显示运行状态与原因。样例中的 `R-T99` 是计算契约测试专用的 45 分钟路线证据。`R-09` 仍是 H-07 到办公室的路线。样例中的估算餐费与应急金在 `assumptions` 说明。
 
+### 规划接口（已实现）
+
+`GET /api/v1/trips/{trip_id}/options` 要求输入已确认（否则 `409 INPUT_NOT_CONFIRMED`），返回与规划器相同的 `DemoOptions`；`SMARTTRIP_DEMO_CASE` 同时作用于该接口与生成运行。
+
+`POST /api/v1/trips/{trip_id}/runs/generate` 请求仅含 `input_version_id`，成功返回 `202` 和 `Queued` 快照，后台只调度一次。`GET /runs/{run_id}` 用于轮询；`POST /runs/{run_id}/stop` 将活跃运行转为 `Canceled`，终态重复停止返回原状态。同一行程存在 `Queued`/`Running` 运行时返回 `409 RUN_ACTIVE`；输入已被替换返回 `409 INPUT_VERSION_CONFLICT`；跨账号统一 `404 NOT_FOUND`。baseline 终态为 `Completed`，外部调用计数 1、模型调用 0；后两例为 `Needs attention`，仍保存可审阅的候选版本。重规划 `/runs/replan`（UC-07）在 M3 实现。
+
 ### 切换到真实联调
 
-以下是待实现的本地演示约定。唐在适配器入口支持可选环境变量 `SMARTTRIP_DEMO_CASE`。指定上述三个键之一时，读取 JSON 对应的 `options` 并采用 `clock_utc`；未设置时沿用项目默认夹具。给规划器的选项已经限定，三例可重复触发。切换场景只需在后端终端改值并重启。生成请求体保持相同，后端自己生成运行、报告、版本和快照。
+唐在适配器入口支持可选环境变量 `SMARTTRIP_DEMO_CASE`。指定上述三个键之一时，读取 JSON 对应的 `options` 并采用 `clock_utc`；未设置时沿用项目默认夹具。给规划器的选项已经限定，三例可重复触发。切换场景只需在后端终端改值并重启。生成请求体保持相同，后端自己生成运行、报告、版本和快照。
 
 ```powershell
 # 后端终端，在 backend 目录并已安装项目依赖
