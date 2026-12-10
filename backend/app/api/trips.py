@@ -1,12 +1,27 @@
-"""Account-scoped reads shared by the trip list and downstream trip routes."""
+"""Trip creation, confirmed inputs, and account-scoped trip management."""
+from datetime import date, datetime, timedelta
 from typing import Annotated
+from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, Depends
-from pydantic import BaseModel, ConfigDict
+from fastapi import APIRouter, Depends, Response
+from pydantic import BaseModel, ConfigDict, StrictBool
 from sqlalchemy import select
 
 from app.api.deps import CurrentUser, DB, owned_trip
-from app.db.models import Trip
+from app.api.trip_inputs import (
+    REQUIRED_FIELDS,
+    ConfirmedInput,
+    ConfirmedTrip,
+    ConfirmTrip,
+    CreatedTrip,
+    CreateTrip,
+    build_draft,
+    confirmed_fields,
+    invalid_input,
+    tokyo_fixture,
+)
+from app.db.models import AuditLog, Trip
+from app.db.repository import confirm_input, get_confirmed_input, lock_owned_trip
 
 router = APIRouter(prefix="/api/v1/trips", tags=["trips"])
 
@@ -17,6 +32,26 @@ class TripSummary(BaseModel):
     title: str
 
 
+class ConsentUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    calendar_consent: StrictBool | None = None
+    model_consent: StrictBool | None = None
+
+
+@router.post("", response_model=CreatedTrip, status_code=201)
+def create_trip(data: CreateTrip, db: DB, user: CurrentUser):
+    draft = build_draft(data)
+    trip = Trip(owner_user_id=user.id, title=draft.destination or "Untitled trip", raw_goal=data.raw_goal)
+    db.add(trip)
+    db.flush()
+    result = CreatedTrip(
+        trip_id=trip.id, draft=draft,
+        missing_fields=[field for field in REQUIRED_FIELDS if getattr(draft, field) is None],
+    )
+    db.commit()
+    return result
+
+
 @router.get("", response_model=list[TripSummary])
 def list_trips(db: DB, user: CurrentUser):
     return db.scalars(select(Trip).where(Trip.owner_user_id == user.id).order_by(Trip.title, Trip.id)).all()
@@ -25,3 +60,59 @@ def list_trips(db: DB, user: CurrentUser):
 @router.get("/{trip_id}", response_model=TripSummary)
 def read_trip(trip: Annotated[Trip, Depends(owned_trip)]):
     return trip
+
+
+@router.post("/{trip_id}/inputs/confirm", response_model=ConfirmedTrip)
+def confirm_trip_input(data: ConfirmTrip, db: DB, user: CurrentUser, trip: Annotated[Trip, Depends(owned_trip)]):
+    return confirm_input(db, user.id, trip.id, confirmed_fields(data))
+
+
+@router.get("/{trip_id}/inputs/current", response_model=ConfirmedInput)
+def read_current_input(trip_id: str, db: DB, user: CurrentUser):
+    return get_confirmed_input(db, user.id, trip_id, None)
+
+
+@router.post("/{trip_id}/consent")
+def update_consent(trip_id: str, data: ConsentUpdate, db: DB, user: CurrentUser):
+    trip = lock_owned_trip(db, user.id, trip_id)
+    changes = data.model_dump(exclude_none=True)
+    if not changes:
+        raise invalid_input("consent", "Provide at least one consent setting.")
+    if data.calendar_consent is not None:
+        trip.calendar_consent = data.calendar_consent
+    if data.model_consent is not None:
+        trip.model_consent = data.model_consent
+    db.add(AuditLog(trip_id=trip.id, user_id=user.id, event_type="consent_updated", metadata_json=changes))
+
+    preview = []
+    if trip.calendar_consent and trip.current_input_version_id:
+        confirmed = get_confirmed_input(db, user.id, trip_id, trip.current_input_version_id)
+        preview = _calendar_preview(confirmed)
+    result = {
+        "trip_id": trip.id, "calendar_consent": trip.calendar_consent,
+        "model_consent": trip.model_consent, "busy_slots": preview,
+    }
+    db.commit()
+    return result
+
+
+def _calendar_preview(confirmed: dict) -> list[dict]:
+    fixture = tokyo_fixture()
+    if confirmed["destination"].casefold() != fixture["meta"]["destination"].casefold():
+        return []
+    zone = ZoneInfo(confirmed["timezone"])
+    start_date, end_date = date.fromisoformat(confirmed["start_date"]), date.fromisoformat(confirmed["end_date"])
+    return [
+        slot for slot in fixture["calendar_busy"]
+        if start_date <= datetime.fromisoformat(slot["start_utc"]).astimezone(zone).date()
+        and (datetime.fromisoformat(slot["end_utc"]) - timedelta(microseconds=1)).astimezone(zone).date() <= end_date
+    ]
+
+
+@router.delete("/{trip_id}", status_code=204, response_class=Response)
+def delete_trip(db: DB, trip: Annotated[Trip, Depends(owned_trip)], confirm: bool = False):
+    if not confirm:
+        raise invalid_input("confirm", "Confirm that you want to delete this trip.")
+    db.delete(trip)
+    db.commit()
+    return Response(status_code=204)

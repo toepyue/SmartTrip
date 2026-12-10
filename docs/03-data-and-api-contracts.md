@@ -19,6 +19,10 @@
 
 浏览器随请求发送 HttpOnly Cookie（路径 `/api`、SameSite=Lax，HTTPS 下启用 Secure）。会话有效七天。服务端从 Cookie 得到用户 ID，持久层按 `owner_user_id` 过滤。所有行程读写、版本、运行、导出都应复用此检查。现已实现 `GET /api/v1/trips`（个人行程数组）与 `GET /api/v1/trips/{trip_id}`（单条），每项含 `id`、`title`。缺有效会话返回 401，其他账号的行程与不存在的行程均返回 404。
 
+行程录入页使用 `GET /api/v1/trips/{trip_id}/inputs/current` 恢复当前已确认的表单，响应包含确认请求的全部字段及 `trip_id`、`input_version_id`、`version_num`、`status`。尚未确认时返回 `409 INPUT_NOT_CONFIRMED`。
+
+`POST /api/v1/trips/{trip_id}/consent` 接受布尔字段 `calendar_consent` 和 `model_consent`，至少提供一个，省略的授权维持原值。响应含行程 ID、两项授权和 `busy_slots`。当前预览仅返回已确认东京行程日期内的 MOCK 忙碌块，撤销后返回空数组，手动录入的固定日程仍可查看。`DELETE /api/v1/trips/{trip_id}?confirm=true` 确认删除行程及关联记录，成功返回 204。未确认删除时返回 `400 INVALID_INPUT`。
+
 ## 首轮联调
 
 [首轮接口规范 v1.3](../SmartTrip_首轮开发接口规范_v1.3.docx)按页列出字段、HTTP 状态和错误体。[东京三例 JSON](examples/tokyo-first-round.json)提供可直接读取的请求、候选和响应。端点作者在同一次变更中更新契约和样例，孙协调数据字段，王同步前端类型。
@@ -134,6 +138,7 @@ smarttrip/
 
 1. **`trips`（行程主表）**
    * `id` (UUID, PK)、`owner_user_id` (FK → users.id, 索引)、`title` (TEXT)
+   * `raw_goal` (TEXT, 可空)，用于保留创建时的目标，结构化输入在确认时另存版本
    * `current_input_version_id` (UUID, 可空)
    * `current_accepted_version_id` (UUID, 可空)
    * `model_consent` (BOOL, 默认 False)、`calendar_consent` (BOOL, 默认 False)
@@ -160,8 +165,9 @@ smarttrip/
    * `base_version_id` (UUID, 可空)、`input_version_id` (FK)、`run_id` (FK, 可空)
    * `state` (`Candidate` | `Accepted` | `Rejected` | `Historical`)
    * `validation_status` (`Pending` | `Valid against evidence` | `Invalid` | `Needs attention`)
-   * `items_json` (JSON：有序行程条目，含 `evidence_id` 与 `locked` 标志)
+   * `items_json` (JSON：有序行程条目，含 `evidence_ids` 与 `locked` 标志)
    * `validation_report_json` (JSON：`validate_itinerary` 完整输出)
+   * `evidence_snapshot_ids_json` (JSON：本版本的快照主键，按提交顺序读取)
    * `idempotency_key` (TEXT，行程内唯一，可空)
    * `created_at`、`accepted_at` (UTC)
 

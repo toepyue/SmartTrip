@@ -10,7 +10,7 @@
 
 | 成员 | 首个提交 | 给下游的交付 |
 |---|---|---|
-| 孙琮贺 | 实现行程创建和输入确认；从东京夹具读出带来源的候选数据。 | 按[行程创建与输入确认](#行程创建与输入确认)返回 trip_id 和输入版本；按[东京数据从夹具到计算的映射](#东京数据从夹具到计算的映射)给唐同一份数据。挂载各业务路由。 |
+| 孙琮贺 | 实现行程创建和输入确认；维护东京原始样例与来源编号。 | 按[行程创建与输入确认](#行程创建与输入确认)返回 trip_id 和输入版本；按[东京数据从夹具到计算的映射](#东京数据从夹具到计算的映射)给唐同一份样例。挂载各业务路由。 |
 | 唐独彪 | 先用[预算接口与完整样例](#预算接口与完整样例)、[日程校验与住宿记录](#日程校验与住宿记录)的 JSON 实现三个计算接口，用固定数据启动一次规划。 | 预算和日程返回可断言的结果；运行结束后返回可供王读取的 version_id。 |
 | 王华川 | 按[行程创建与输入确认](#行程创建与输入确认)、[预算接口与完整样例](#预算接口与完整样例)、[日程校验与住宿记录](#日程校验与住宿记录)制作表单和模拟响应，补齐前端类型；实现版本读取接口。 | 同一页面能从模拟切到真实接口，展示预算、住宿校验、证据和失败原因。 |
 | 谢智行 | 协调交接时间与阻塞，按[错误格式与首轮验收](#错误格式与首轮验收)组织演示。 | 对照接口响应、页面和测试结果记录通过项、整改人与复验时间。 |
@@ -19,7 +19,7 @@
 
 路径以 `/api/v1` 开头，探活单独使用 `GET /health`。开发默认地址为 `http://127.0.0.1:8000`；本地前端使用 Vite 已配置的 `/api` 代理。JSON 采用 UTF-8 和 snake_case。本文类型中 `?` 表示字段可省略，`| null` 表示允许显式传空。
 
-所有 `/trips` 路由必须携带 `X-Session-Id`（浏览器生成的 UUID）。演示固定会话为 `00000000-0000-4000-8000-000000000001`。三个纯计算路由无需会话。客户端成功时读 JSON，错误时保留 HTTP 状态和结构化错误体（见[错误格式与首轮验收](#错误格式与首轮验收)）。
+所有 `/trips` 路由必须携带有效的登录 Cookie。服务端从 Cookie 解析账号并按 `owner_user_id` 校验归属。三个纯计算路由无需登录。客户端成功时读 JSON，错误时保留 HTTP 状态和结构化错误体（见[错误格式与首轮验收](#错误格式与首轮验收)）。
 
 金额和汇率用十进制字符串，数量与分钟数用整数。时间戳写为 UTC ISO 8601（`Z`），当地日期用 `YYYY-MM-DD`，时区用 IANA 名称。服务端生成的行程、输入版本、运行与方案版本 ID 均为 UUID，样例中的 ID 只用于模拟。
 
@@ -100,7 +100,7 @@ type DemoOptions = {transport:Transport[]; lodging:Lodging[];
   budget_defaults:Record<"meals"|"contingency",{amount:string;currency:string}>};
 ```
 
-交接入口为 `backend/app/adapters/travel_adapter.py` 中的 `load_demo_options(origin, destination, start_date, end_date, timezone) → DemoOptions`。由孙汇集各适配器结果，唐在进程内调用。`GET /api/v1/trips/{trip_id}/options` 对已确认输入返回 200 和同一个 `DemoOptions` 对象。五个入参均为字符串。四个数组键及 `budget_defaults` 均必返；无候选返回 `[]`。交通、住宿和路线每类最多 3 项。
+交接入口为 `backend/app/adapters/travel_adapter.py` 中的 `load_demo_options(origin, destination, start_date, end_date, timezone) → DemoOptions`。唐汇集适配器结果，原始样例由孙维护。`GET /api/v1/trips/{trip_id}/options` 对已确认输入返回 200 和同一个 `DemoOptions` 对象。五个入参均为字符串。四个数组键及 `budget_defaults` 均必返；无候选返回 `[]`。交通、住宿和路线每类最多 3 项。
 
 | 费用行 | 读取来源 | 传给计算的数值与 ID |
 |---|---|---|
@@ -314,15 +314,15 @@ if (run.version_id) {
 | HTTP | error.code | 何时返回 |
 |---|---|---|
 | 400 | `INVALID_INPUT` | 字段缺失、格式不合法或输入范围错误。 |
-| 401 | `SESSION_REQUIRED` | 行程路由缺少有效的 `X-Session-Id`。 |
-| 404 | `NOT_FOUND` | 行程／运行／版本不存在或不属于当前会话。 |
+| 401 | `AUTH_REQUIRED` | 行程路由缺少有效的登录 Cookie。 |
+| 404 | `NOT_FOUND` | 行程／运行／版本不存在或不属于当前账号。 |
 | 409 | `INPUT_NOT_CONFIRMED`、`INPUT_VERSION_CONFLICT`、`RUN_ACTIVE` | 未确认就启动、启动时输入版本已替换、同一行程已有活跃运行时，分别返回左列对应错误码。 |
 
 ### 验收时使用相同的输入和断言
 
 | 场景 | 动作 | 可观察的预期结果 |
 |---|---|---|
-| 草稿与确认 | 创建后缺 origin 和日期；补齐并确认，再换会话读取版本。 | 缺失字段数组有对应键；确认返回输入版本；跨会话读取统一 404。 |
+| 草稿与确认 | 创建后缺 origin 和日期；补齐并确认，再用同一账号重新登录。 | 缺失字段数组有对应键；确认返回输入版本；同账号可读回，跨账号读取统一 404。 |
 | 预算与错误 | 先送五笔费用，再删除 `fx_rates.CNY`。 | 第一次总额 4800.00、余量 200.00；第二次 `unknown / UNKNOWN_FX`，两个金额为 null。 |
 | 住宿覆盖 | 先传 16、17 日两晚，再删去 17 日住宿。 | `BR-04.overnight` 从 pass 变 fail，页面可定位 `overnight:2026-11-17`。 |
 | 时间冲突 | 东京当地 09:40 到达、10:00 会议，换乘 45 分钟、缓冲 15 分钟。 | 日程结果为 fail；失败规则 `BR-03.transfer` 指向受影响条目。 |
@@ -337,18 +337,18 @@ if (run.version_id) {
 ### 三处共享调用
 
 ```text
-get_confirmed_input(db, session_id, trip_id, input_version_id) -> ConfirmedInput
-finish_candidate(db, session_id, trip_id, run_id, draft) -> Run
-get_version(db, session_id, trip_id, version_id) -> Version
+get_confirmed_input(db, user_id, trip_id, input_version_id) -> ConfirmedInput
+finish_candidate(db, user_id, trip_id, run_id, draft) -> Run
+get_version(db, user_id, trip_id, version_id) -> Version
 ```
 
 | 提供／调用 | 输入和返回对象 | 实现时必须一致 |
 |---|---|---|
-| 孙提供，唐读取 | `ConfirmedInput` = [行程创建与输入确认](#行程创建与输入确认)的确认请求字段，加 `trip_id`、`input_version_id`、`version_num`、`status`。 | `db` 是 SQLAlchemy Session。跨会话统一 404；尚无确认版本或请求的版本已替换，按[错误格式与首轮验收](#错误格式与首轮验收)返回 409。 |
+| 孙提供，唐读取 | `ConfirmedInput` = [行程创建与输入确认](#行程创建与输入确认)的确认请求字段，加 `trip_id`、`input_version_id`、`version_num`、`status`。 | `db` 是 SQLAlchemy Session。跨账号统一 404；尚无确认版本或请求的版本已替换，按[错误格式与首轮验收](#错误格式与首轮验收)返回 409。 |
 | 孙提供，唐调用 | `draft` 含[综合校验与候选版本数据](#综合校验与候选版本数据)的 `items`、`validation`、`evidence`。唐将三者一次性交给 `finish_candidate`。 | 孙分配 `version_id` 和行程内递增的 `version_num`。一个事务保存候选、该版本的证据快照和运行状态。已取消则返回 `Canceled`；重复完成同一 run 返回原结果。 |
 | 孙提供，王调用 | `get_version` 返回[综合校验与候选版本数据](#综合校验与候选版本数据)的完整 `Version`。按 `trip_id` 和 `version_id` 读取该版本当时的快照。 | `items_json` 保留各项的 `evidence_ids`。版本表增设 `evidence_snapshot_ids_json` 指向本版快照；按这些 ID 读回证据。`run_id` 在候选版本上唯一。 |
 
-以上 ID 和 `session_id` 均为字符串。成功保存有效报告时运行状态为 `Completed`；报告为 `Invalid` 或 `Needs attention` 且保留候选时，运行状态为 `Needs attention`，返回可审阅的 `version_id`。生成从不自动切换已接受版本。
+以上 ID 均为字符串，`user_id` 来自服务端登录依赖。成功保存有效报告时运行状态为 `Completed`；报告为 `Invalid` 或 `Needs attention` 且保留候选时，运行状态为 `Needs attention`，返回可审阅的 `version_id`。生成保留当前已接受版本。
 
 ### 谁负责调整共享文件
 
@@ -379,7 +379,7 @@ export type Run = {
 
 | 负责人 | 不等其他成员就能做 | 切到真实接口的条件 |
 |---|---|---|
-| 孙琮贺 | 用[行程创建与输入确认](#行程创建与输入确认)创建并确认行程；直接调用 `load_demo_options`，检查 H-07、两个默认费用项和证据时间。 | 用同一 `X-Session-Id` 走通创建和确认，把返回的两个真实 ID 交给唐、王。 |
+| 孙琮贺 | 用[行程创建与输入确认](#行程创建与输入确认)创建并确认行程；核对共享 JSON 里的 H-07、两个默认费用项和证据时间。 | 用同一账号走通创建和确认，把返回的两个真实 ID 交给唐、王。 |
 | 唐独彪 | 用[预算接口与完整样例](#预算接口与完整样例)的预算和[日程校验与住宿记录](#日程校验与住宿记录)的日程直接调用计算函数。覆盖四条原有契约测试，再演示单独移除一晚。 | 孙挂载计算路由后，向预算接口发送[预算接口与完整样例](#预算接口与完整样例)的 JSON。五笔费用合计 4800.00，缺汇率时金额为 null。 |
 | 王华川 | 用同一响应对象先显示 4800.00 和 200.00，再换缺汇率响应和缺夜规则。模拟结果页保留固定会议。 | 在浏览器请求 `/api/v1/...`，确认 Vite 转发至后端；对照 HTTP 响应、页面金额和缺失日期。 |
 
