@@ -19,6 +19,10 @@
 
 浏览器随请求发送 HttpOnly Cookie（路径 `/api`、SameSite=Lax，HTTPS 下启用 Secure）。会话有效七天。服务端从 Cookie 得到用户 ID，持久层按 `owner_user_id` 过滤。所有行程读写、版本、运行、导出都应复用此检查。现已实现 `GET /api/v1/trips`（个人行程数组）与 `GET /api/v1/trips/{trip_id}`（单条），每项含 `id`、`title`。缺有效会话返回 401，其他账号的行程与不存在的行程均返回 404。
 
+行程录入页使用 `GET /api/v1/trips/{trip_id}/inputs/current` 恢复当前已确认的表单，响应包含确认请求的全部字段及 `trip_id`、`input_version_id`、`version_num`、`status`。尚未确认时返回 `409 INPUT_NOT_CONFIRMED`。
+
+`POST /api/v1/trips/{trip_id}/consent` 接受布尔字段 `calendar_consent` 和 `model_consent`，至少提供一个，省略的授权维持原值。响应含行程 ID、两项授权和 `busy_slots`。当前预览仅返回已确认东京行程日期内的 MOCK 忙碌块，撤销后返回空数组，手动录入的固定日程仍可查看。`DELETE /api/v1/trips/{trip_id}?confirm=true` 确认删除行程及关联记录，成功返回 204。未确认删除时返回 `400 INVALID_INPUT`。
+
 ## 首轮联调
 
 [首轮接口规范 v1.3](../SmartTrip_首轮开发接口规范_v1.3.docx)按页列出字段、HTTP 状态和错误体。[东京三例 JSON](examples/tokyo-first-round.json)提供可直接读取的请求、候选和响应。端点作者在同一次变更中更新契约和样例，孙协调数据字段，王同步前端类型。
@@ -42,9 +46,15 @@
 
 三例都保存候选并返回 `version_id`；业务不可行也要展示原因。其他已取消或失败且无版本的运行只显示运行状态与原因。样例中的 `R-T99` 是计算契约测试专用的 45 分钟路线证据。`R-09` 仍是 H-07 到办公室的路线。样例中的估算餐费与应急金在 `assumptions` 说明。
 
+### 规划接口（已实现）
+
+`GET /api/v1/trips/{trip_id}/options` 要求输入已确认（否则 `409 INPUT_NOT_CONFIRMED`），返回与规划器相同的 `DemoOptions`；`SMARTTRIP_DEMO_CASE` 同时作用于该接口与生成运行。
+
+`POST /api/v1/trips/{trip_id}/runs/generate` 请求仅含 `input_version_id`，成功返回 `202` 和 `Queued` 快照，后台只调度一次。`GET /runs/{run_id}` 用于轮询；`POST /runs/{run_id}/stop` 将活跃运行转为 `Canceled`，终态重复停止返回原状态。同一行程存在 `Queued`/`Running` 运行时返回 `409 RUN_ACTIVE`；输入已被替换返回 `409 INPUT_VERSION_CONFLICT`；跨账号统一 `404 NOT_FOUND`。baseline 终态为 `Completed`，外部调用计数 1、模型调用 0；后两例为 `Needs attention`，仍保存可审阅的候选版本。重规划 `/runs/replan`（UC-07）在 M3 实现。
+
 ### 切换到真实联调
 
-以下是待实现的本地演示约定。唐在适配器入口支持可选环境变量 `SMARTTRIP_DEMO_CASE`。指定上述三个键之一时，读取 JSON 对应的 `options` 并采用 `clock_utc`；未设置时沿用项目默认夹具。给规划器的选项已经限定，三例可重复触发。切换场景只需在后端终端改值并重启。生成请求体保持相同，后端自己生成运行、报告、版本和快照。
+唐在适配器入口支持可选环境变量 `SMARTTRIP_DEMO_CASE`。指定上述三个键之一时，读取 JSON 对应的 `options` 并采用 `clock_utc`；未设置时沿用项目默认夹具。给规划器的选项已经限定，三例可重复触发。切换场景只需在后端终端改值并重启。生成请求体保持相同，后端自己生成运行、报告、版本和快照。
 
 ```powershell
 # 后端终端，在 backend 目录并已安装项目依赖
@@ -134,6 +144,7 @@ smarttrip/
 
 1. **`trips`（行程主表）**
    * `id` (UUID, PK)、`owner_user_id` (FK → users.id, 索引)、`title` (TEXT)
+   * `raw_goal` (TEXT, 可空)，用于保留创建时的目标，结构化输入在确认时另存版本
    * `current_input_version_id` (UUID, 可空)
    * `current_accepted_version_id` (UUID, 可空)
    * `model_consent` (BOOL, 默认 False)、`calendar_consent` (BOOL, 默认 False)
@@ -160,8 +171,9 @@ smarttrip/
    * `base_version_id` (UUID, 可空)、`input_version_id` (FK)、`run_id` (FK, 可空)
    * `state` (`Candidate` | `Accepted` | `Rejected` | `Historical`)
    * `validation_status` (`Pending` | `Valid against evidence` | `Invalid` | `Needs attention`)
-   * `items_json` (JSON：有序行程条目，含 `evidence_id` 与 `locked` 标志)
+   * `items_json` (JSON：有序行程条目，含 `evidence_ids` 与 `locked` 标志)
    * `validation_report_json` (JSON：`validate_itinerary` 完整输出)
+   * `evidence_snapshot_ids_json` (JSON：本版本的快照主键，按提交顺序读取)
    * `idempotency_key` (TEXT，行程内唯一，可空)
    * `created_at`、`accepted_at` (UTC)
 

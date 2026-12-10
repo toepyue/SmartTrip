@@ -45,6 +45,28 @@ def _canonical_json(obj: object) -> str:
     return json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
 
 
+def _budget_reason(request: ValidateItineraryRequest, error_code: str) -> str:
+    if error_code == "UNKNOWN_FX":
+        required = {line.currency for line in request.budget.lines}
+        required.add(request.budget.base_currency)
+        missing = sorted(required - set(request.budget.fx_rates))
+        if missing:
+            return f"Missing the {' and '.join(missing)} exchange rate."
+        return "Missing an exchange rate."
+    return {
+        "OVER_BUDGET": "The itinerary exceeds the confirmed budget.",
+        "MISSING_PRICE": "A required price is missing.",
+        "INVALID_INPUT": "The budget input is invalid.",
+    }.get(error_code, error_code)
+
+
+def _schedule_reason(error_code: str) -> str:
+    return {
+        "INCOMPLETE_EVIDENCE": "Missing route time.",
+        "INVALID_TIME": "Invalid or ambiguous local time.",
+    }.get(error_code, error_code)
+
+
 def validate_itinerary(
     request: ValidateItineraryRequest,
     now: datetime | None = None,
@@ -66,24 +88,27 @@ def validate_itinerary(
         observed = _parse_utc(ev.observed_at)
         if observed is None:
             evidence_unknown = True
-            reasons.append(f"证据 {ev.evidence_id} 观测时间非法")
+            reasons.append(f"Evidence {ev.evidence_id} has an invalid observation time.")
             continue
         if now < observed:
             evidence_unknown = True
-            reasons.append(f"证据 {ev.evidence_id} 观测时间晚于当前时间")
+            reasons.append(f"Evidence {ev.evidence_id} was observed after the current time.")
             continue
         if now - observed > timedelta(minutes=ttl_min):
             evidence_unknown = True
-            reasons.append(f"证据 {ev.evidence_id} 已过期（{ev.category} TTL {ttl_min} 分钟）")
+            reasons.append(
+                f"Evidence {ev.evidence_id} is stale ({ev.category} TTL {ttl_min} minutes)."
+            )
 
     # 汇总 budget/schedule 的可读原因
     if budget.error_code:
-        reasons.append(f"预算：{budget.error_code}")
-    if schedule.error_code:
-        reasons.append(f"日程：{schedule.error_code}")
-    for rr in schedule.rule_results:
-        if rr.status != "pass" and rr.message:
-            reasons.append(rr.message)
+        reasons.append(_budget_reason(request, budget.error_code))
+    schedule_messages = [
+        rr.message for rr in schedule.rule_results if rr.status != "pass" and rr.message
+    ]
+    if schedule.error_code and not schedule_messages:
+        reasons.append(_schedule_reason(schedule.error_code))
+    reasons.extend(schedule_messages)
 
     # 总状态映射
     has_fail = budget.status == "fail" or schedule.status == "fail"

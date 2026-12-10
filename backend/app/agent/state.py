@@ -50,12 +50,17 @@ def demo_now() -> datetime:
 
 
 class Meta(BaseModel):
-    """证据元数据（docs/09 Meta）。"""
+    """证据元数据（docs/09 Meta）。
+
+    ``raw`` 保存夹具条目的原始字段，仅用于组装版本证据的 ``payload``，
+    不参与 ``DemoOptions`` 的 JSON 序列化（GET /options 不暴露）。
+    """
 
     source_id: str
     observed_at: str
     expires_at: str
     mode: str = "MOCK"
+    raw: dict = Field(default_factory=dict, exclude=True)
 
 
 class Transport(Meta):

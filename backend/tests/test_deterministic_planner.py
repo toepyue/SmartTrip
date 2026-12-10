@@ -32,7 +32,7 @@ def _demo_options() -> DemoOptions:
             Transport(source_id="T-12", observed_at=BASELINE, expires_at="2026-11-16T00:30:00Z", mode="MOCK",
                       price="1800.00", currency="CNY", depart_utc="2026-11-16T04:30:00Z", arrive_utc="2026-11-16T07:30:00Z"),
             Transport(source_id="T-15", observed_at=BASELINE, expires_at="2026-11-16T00:30:00Z", mode="MOCK",
-                      price="2200.00", currency="CNY", depart_utc="2026-11-16T00:30:00Z", arrive_utc="2026-11-16T03:30:00Z"),
+                      price="2200.00", currency="CNY", depart_utc=None, arrive_utc=None),
             Transport(source_id="T-99", observed_at=BASELINE, expires_at="2026-11-16T00:30:00Z", mode="MOCK",
                       price="1800.00", currency="CNY", depart_utc="2026-11-17T00:40:00Z", arrive_utc="2026-11-17T00:40:00Z"),
         ],
@@ -51,6 +51,8 @@ def _demo_options() -> DemoOptions:
                   from_="H-07", to="Tokyo office", duration_min=45),
             Route(source_id="R-08", observed_at=BASELINE, expires_at="2026-11-16T01:00:00Z", mode="MOCK",
                   from_="H-09", to="Tokyo office", duration_min=20),
+            Route(source_id="R-T99", observed_at=BASELINE, expires_at="2026-11-16T01:00:00Z", mode="MOCK",
+                  from_="Airport", to="Tokyo office", duration_min=45),
         ],
         fx_rates=[
             Fx(source_id="FX-01", observed_at=BASELINE, expires_at="2026-11-17T00:00:00Z", mode="MOCK",
@@ -99,11 +101,15 @@ def test_planner_produces_valid_baseline() -> None:
     assert draft.validation.budget.category_totals["transport"] == "1800.00"
     assert draft.validation.budget.category_totals["lodging"] == "1800.00"
 
-    # 日程覆盖两晚住宿，固定会议作为条目保留
+    # 日程覆盖两晚住宿，抵达条目 + 固定会议按时间排序
     schedule = draft.validation.schedule
     assert schedule is not None and schedule.status == "pass"
-    assert [i.item_id for i in draft.items] == ["E-01"]
-    assert draft.items[0].locked is True
+    assert [i.item_id for i in draft.items] == ["arrival", "E-01"]
+    assert draft.items[0].title == "Arrival in Tokyo"
+    assert draft.items[0].evidence_ids == ["T-12", "R-T99"]
+    assert draft.items[1].title == "Meeting at Tokyo office"
+    assert draft.items[1].locked is True
+    assert draft.validation.assumptions == ["Meals and contingency are estimates."]
 
 
 def test_planner_selects_cheapest_transport_and_lodging() -> None:
