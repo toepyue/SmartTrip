@@ -28,7 +28,7 @@ def test_fixture_loads() -> None:
     from pathlib import Path
 
     fixture = Path(__file__).resolve().parents[1] / "app" / "adapters" / "fixtures" / "tokyo.json"
-    data = json.loads(fixture.read_text())
+    data = json.loads(fixture.read_text(encoding="utf-8"))
     assert data["meta"]["mode"] == "MOCK"
     ids = [t["source_id"] for t in data["transport"]]
     assert "T-12" in ids and "T-15" in ids and "T-99" in ids

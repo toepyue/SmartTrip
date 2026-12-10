@@ -9,12 +9,12 @@ from starlette.exceptions import HTTPException
 
 from app.api import auth, trips
 from app.config import settings
-from app.db.database import Base, engine
+from app.db.database import engine, initialize_database
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    Base.metadata.create_all(engine)
+    initialize_database(engine)
     yield
 
 

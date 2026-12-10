@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.db.database import get_db
 from app.db.models import LoginSession, Trip, User
+from app.db.repository import require_owned_trip
 
 DB = Annotated[Session, Depends(get_db)]
 COOKIE_NAME = "smarttrip_session"
@@ -34,7 +35,4 @@ CurrentUser = Annotated[User, Depends(current_user)]
 
 
 def owned_trip(trip_id: str, db: DB, user: CurrentUser) -> Trip:
-    trip = db.scalar(select(Trip).where(Trip.id == trip_id, Trip.owner_user_id == user.id))
-    if trip is None:
-        raise HTTPException(404, detail={"code": "NOT_FOUND", "message": "Trip not found.", "field": None})
-    return trip
+    return require_owned_trip(db, user.id, trip_id)
