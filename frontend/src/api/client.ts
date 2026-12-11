@@ -6,7 +6,8 @@ export interface Account {
 }
 
 export class ApiError extends Error {
-  constructor(public status: number, message: string) {
+  // code / field 来自统一错误体 {"error": {"code", "message", "field"}}，用于把错误定位到具体输入框
+  constructor(public status: number, message: string, public code: string | null = null, public field: string | null = null) {
     super(message)
   }
 }
@@ -20,7 +21,8 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
     if (body?.error?.code === 'AUTH_REQUIRED' && path !== '/api/v1/auth/me') {
       window.dispatchEvent(new Event('smarttrip-session-ended'))
     }
-    throw new ApiError(response.status, body?.error?.message ?? `Request failed (${response.status}).`)
+    throw new ApiError(response.status, body?.error?.message ?? `Request failed (${response.status}).`,
+      body?.error?.code ?? null, body?.error?.field ?? null)
   }
   if (response.status === 204) return undefined as T
   return response.json() as Promise<T>

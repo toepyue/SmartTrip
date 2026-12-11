@@ -70,3 +70,64 @@ export interface ValidateItineraryResponse {
   assumptions: string[]
   input_hash: string
 }
+
+// ---- 行程录入（UI-01），对齐 孙琮贺 backend/app/api/trip_inputs.py 与 docs/09 “行程创建与输入确认” ----
+
+export type Currency = 'CNY' | 'JPY'
+
+export interface FixedEvent {
+  id: string
+  title: string
+  start_utc: string // ISO 8601 UTC，如 "2026-11-17T01:00:00Z"
+  end_utc: string
+  tz: string // IANA 时区，如 "Asia/Tokyo"
+  location?: string | null
+  locked: true
+}
+
+export interface TripDraft {
+  origin: string | null
+  destination: string | null
+  start_date: string | null // YYYY-MM-DD，当地日期
+  end_date: string | null
+  timezone: string | null
+  budget_amount: string | null // 十进制字符串，如 "5000.00"
+  currency: Currency | null
+  fixed_events: FixedEvent[]
+  preferences: string[]
+}
+
+export interface CreateTripRequest {
+  raw_goal?: string | null
+  draft?: Partial<TripDraft>
+}
+
+export interface CreateTripResponse {
+  trip_id: string
+  draft: TripDraft
+  missing_fields: string[]
+}
+
+export interface ConfirmTripRequest {
+  origin: string
+  destination: string
+  start_date: string
+  end_date: string
+  timezone: string
+  budget_amount: string
+  currency: Currency
+  preferences: string[]
+  fixed_events: FixedEvent[]
+}
+
+export interface ConfirmTripResponse {
+  trip_id: string
+  input_version_id: string
+  version_num: number
+  status: 'confirmed'
+}
+
+export interface ConsentRequest {
+  calendar_consent?: boolean
+  model_consent?: boolean
+}
