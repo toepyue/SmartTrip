@@ -9,6 +9,7 @@ import {
   applyDraft, emptyForm, FIELD_LABEL, newEventRow, SERVER_FIELD, validateTripForm,
 } from '../lib/tripValidation'
 import type { EventRow, FieldErrors, TripForm } from '../lib/tripValidation'
+import ValidationBanner from '../components/ValidationBanner'
 
 const input = 'w-full min-w-0 rounded-md border border-[#71837e] bg-white px-3 py-2 aria-[invalid=true]:border-[#8f2632] aria-[invalid=true]:border-2'
 const primary = 'rounded-md bg-[#086053] px-4 py-2.5 font-semibold text-white disabled:opacity-60'
@@ -18,7 +19,7 @@ const TIME_ZONES = ['Asia/Tokyo', 'Asia/Shanghai', 'Asia/Seoul', 'Asia/Singapore
 function Field({ id, label, hint, error, children }: {
   id: string; label: string; hint?: string; error?: string; children: ReactNode
 }) {
-  return <div className="grid gap-1">
+  return <div className="grid content-start gap-1">
     <label htmlFor={id} className="font-semibold">{label}</label>
     {children}
     {hint && <small id={`${id}-hint`} className="text-[#4e615b]">{hint}</small>}
@@ -270,5 +271,6 @@ export default function TripInputPage() {
         </div>}
       </aside>
     </form>
+    <ValidationBanner status="Needs attention" reasons={['Arrival at 10:40 misses the locked 10:00 meeting.', 'Transfer needs 45 minutes plus a 15-minute buffer.']} />
   </section>
 }
