@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
-import { useParams, useSearchParams } from 'react-router-dom'
-import { getVersion, MOCK_CASES } from '../api/runs'
+import { Link, useParams, useSearchParams } from 'react-router-dom'
+import { getVersion, listVersions, MOCK_CASES } from '../api/runs'
 import type { MockCase } from '../api/runs'
 import { USE_MOCK } from '../api/trips'
 import type { Version } from '../types/smarttrip'
@@ -26,10 +26,27 @@ export default function ItineraryPage() {
   const [version, setVersion] = useState<Version | null>(null)
   const [error, setError] = useState('')
   const [openSource, setOpenSource] = useState<string | null>(null)
-  const versionId = versionParam ?? MOCK_VERSION_IDS[mockCase]
+  const [noVersions, setNoVersions] = useState(false)
+  const versionId = versionParam ?? (USE_MOCK ? MOCK_VERSION_IDS[mockCase] : null)
   const activeCase = (Object.keys(MOCK_VERSION_IDS) as MockCase[]).find(c => MOCK_VERSION_IDS[c] === versionId)
 
   useEffect(() => {
+    if (versionId) return
+    let ignore = false
+    setNoVersions(false)
+    listVersions(id ?? '')
+      .then(list => {
+        if (ignore) return
+        const pick = list.current_accepted_version_id ?? list.versions[0]?.version_id
+        if (pick) setSearchParams({ version: pick }, { replace: true })
+        else setNoVersions(true)
+      })
+      .catch(e => { if (!ignore) setError(e.message) })
+    return () => { ignore = true }
+  }, [id, versionId, setSearchParams])
+
+  useEffect(() => {
+    if (!versionId) return
     let ignore = false
     setVersion(null)
     setError('')
@@ -52,7 +69,12 @@ export default function ItineraryPage() {
     </div>}
 
     {error && <p role="alert">{error}</p>}
-    {!version && !error && <p>Loading itinerary…</p>}
+    {noVersions && <section className="rounded-xl border border-[#cddad5] bg-white p-5">
+      <h1>No itinerary yet</h1>
+      <p className="mt-2">This trip has not been planned yet.</p>
+      <Link to="/trips/new" className="mt-3 inline-block font-semibold">Plan a trip</Link>
+    </section>}
+    {!version && !error && !noVersions && <p>Loading itinerary…</p>}
 
     {version && <>
       <h1>Version {version.version_num} · {version.state}</h1>

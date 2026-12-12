@@ -193,3 +193,17 @@ export interface Version {
   items: VersionItem[]
   evidence: Source[]
 }
+
+export interface VersionSummary {
+  version_id: string
+  version_num: number
+  state: Version['state']
+  validation_status: OverallStatus | 'Pending'
+  created_at: string
+}
+
+export interface VersionList {
+  trip_id: string
+  current_accepted_version_id: string | null
+  versions: VersionSummary[]
+}

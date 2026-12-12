@@ -3,7 +3,7 @@
 import { api, ApiError } from './client'
 import { USE_MOCK } from './trips'
 import cases from './mocks/tokyoCases.json'
-import type { Run, Version } from '../types/smarttrip'
+import type { Run, Version, VersionList } from '../types/smarttrip'
 
 export type MockCase = 'baseline' | 'transfer_conflict' | 'missing_fx'
 export const MOCK_CASES: { id: MockCase; label: string }[] = [
@@ -71,4 +71,17 @@ export async function waitForRun(tripId: string, run: Run, onUpdate: (run: Run) 
     onUpdate(current)
   }
   return current
+}
+
+export async function listVersions(tripId: string): Promise<VersionList> {
+  if (!USE_MOCK) return api(`${root(tripId)}/versions`)
+  await wait(300)
+  const versions = Object.values(fixtures)
+    .map(c => c.version_response)
+    .sort((a, b) => b.version_num - a.version_num)
+    .map(v => ({
+      version_id: v.version_id, version_num: v.version_num, state: v.state,
+      validation_status: v.validation.status, created_at: '2026-11-16T00:00:00Z',
+    }))
+  return { trip_id: tripId, current_accepted_version_id: null, versions }
 }
