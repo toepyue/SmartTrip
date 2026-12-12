@@ -98,25 +98,18 @@ export default function ItineraryPage() {
           onOpenEvidence={setOpenSource} />
         <BudgetSummary budget={version.validation.budget} />
       </div>
-      {compareTarget && <p>
-        <Link to={`/trips/${version.trip_id}/compare?candidate=${compareTarget.version_id}`} className="font-semibold">
-          {compareTarget.version_id === version.version_id
-            ? 'Compare with your accepted plan'
-            : `Compare your accepted plan with the newer candidate (version ${compareTarget.version_num})`}
-        </Link>
-      </p>}
-
       <VersionActions version={version} currentAcceptedId={list?.current_accepted_version_id ?? null}
+        compareTo={compareTarget && {
+          to: `/trips/${version.trip_id}/compare?candidate=${compareTarget.version_id}`,
+          label: compareTarget.version_id === version.version_id
+            ? 'Compare with your accepted plan'
+            : `Compare with newer candidate (version ${compareTarget.version_num})`,
+        }}
+        simulateTo={version.state === 'Accepted' ? `/trips/${version.trip_id}/simulate?version=${version.version_id}` : undefined}
         onChanged={updated => {
           setVersion(updated)
           listVersions(id ?? '').then(setList).catch(() => {})
         }} />
-
-      {version.state === 'Accepted' && <p>
-        <Link to={`/trips/${version.trip_id}/simulate?version=${version.version_id}`} className="font-semibold">
-          Simulate booking (no real booking or payment)
-        </Link>
-      </p>}
 
       <ExportLinks version={version} />
 

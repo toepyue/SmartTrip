@@ -10,8 +10,11 @@ const MESSAGES: Record<string, string> = {
   EVIDENCE_EXPIRED: 'Some prices or times in this plan have expired. Plan again to refresh them.',
 }
 
-export default function VersionActions({ version, currentAcceptedId, onChanged }: {
+const nextStep = 'rounded-md border border-[#086053] px-4 py-2 font-semibold text-[#07564c] no-underline!'
+
+export default function VersionActions({ version, currentAcceptedId, onChanged, compareTo, simulateTo }: {
   version: Version; currentAcceptedId: string | null; onChanged: (version: Version) => void
+  compareTo?: { to: string; label: string }; simulateTo?: string
 }) {
   const [busy, setBusy] = useState<'accept' | 'reject' | null>(null)
   const [error, setError] = useState('')
@@ -66,6 +69,14 @@ export default function VersionActions({ version, currentAcceptedId, onChanged }
         </button>
       </div>
     </>}
+
+    {(compareTo || simulateTo) && <div className="flex flex-wrap items-center gap-3">
+      {compareTo && <Link to={compareTo.to} className={nextStep}>{compareTo.label}</Link>}
+      {simulateTo && <>
+        <Link to={simulateTo} className={nextStep}>Simulate booking</Link>
+        <span className="text-sm text-[#4e615b]">No real booking or payment.</span>
+      </>}
+    </div>}
 
     {error && <p role="alert" className="font-medium text-[#8f2632]">{error}</p>}
   </section>
