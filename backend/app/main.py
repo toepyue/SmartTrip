@@ -10,7 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException
 
-from app.api import auth, calculation, planning, trips, versions
+from app.api import auth, calculation, planning, simulation, trips, versions
 from app.config import settings
 from app.db.database import engine, initialize_database
 
@@ -69,3 +69,4 @@ app.include_router(trips.router)
 app.include_router(calculation.router)
 app.include_router(planning.router)
 app.include_router(versions.router)
+app.include_router(simulation.router)

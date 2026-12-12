@@ -265,6 +265,10 @@ smarttrip/
 
 `GET /api/v1/trips/{id}/versions/{ver_id}/export?format=html|ics`，`format` 缺省为 `html`，其他值返回 `400 INVALID_INPUT`。响应带 `Content-Disposition: attachment; filename="smarttrip-trip-v<版本号>.<格式>"`。`html` 为 `text/html`，单文件、无外部资源与脚本，含状态、时间轴（当地时间）、预算、假设与证据来源及 `MOCK` 标识；`ics` 为 `text/calendar`，符合 RFC 5545（CRLF、75 字节折行、转义），固定偏移时区（如 `Asia/Tokyo`）带 `VTIMEZONE` 与 `TZID`，有夏令时的时区改用 UTC；每个行程项一个 `VEVENT`，`UID` 稳定，已接受版本为 `STATUS:CONFIRMED`，其余为 `TENTATIVE`。导出只生成文件，从不写入外部日历。
 
+**模拟交接（王，UC-10 / AT-10）**
+
+`POST /api/v1/trips/{id}/simulations`：请求头必带 `Idempotency-Key`，请求体 `{"version_id", "option_source_id", "acknowledged": true}`。只允许当前已接受版本，选项须为该版本证据中的酒店（`simulate_hotel_selection`，披露 `total`）或航班（`simulate_flight_selection`，披露 `price`）。新回执返回 201，同一 Key 重复提交返回 200 和原回执。回执含 `receipt_id`、`version_id`、`version_num`、`action_type`、`option_source_id`、`disclosed_amount`、`currency`、`actual_charge="0.00"`、`mode="MOCK"`、`external_sharing="none"`、`created_at`。错误：未勾选 `422 ACKNOWLEDGEMENT_REQUIRED`；非已接受版本 `409 VERSION_NOT_ACCEPTED`；选项不在本版本或类别不符 `422 INVALID_OPTION`；证据过期 `422 EVIDENCE_EXPIRED`；同一 Key 用于不同请求 `409 IDEMPOTENCY_KEY_REUSED`。只写本地 `simulation_receipts`，不向任何第三方发送请求。
+
 ---
 
 ## 5. 种子演示数据集（东京 Demo Fixture）
