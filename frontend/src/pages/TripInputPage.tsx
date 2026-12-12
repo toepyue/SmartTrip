@@ -2,12 +2,13 @@
 // 左侧：自然语言目标 → [Review extracted inputs] → 结构化字段与固定日程；右侧：演示数据确认与可选模型授权。
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import type { FormEvent, ReactNode } from 'react'
+import type { FormEvent, MouseEvent, ReactNode } from 'react'
 import { ApiError } from '../api/client'
 import { confirmTrip, createTrip, setConsent, USE_MOCK } from '../api/trips'
 import { MOCK_CASES, startRun, stopRun, waitForRun } from '../api/runs'
 import type { MockCase } from '../api/runs'
 import RunProgressBar from '../components/RunProgressBar'
+import { usePageTitle } from '../lib/usePageTitle'
 import type { ConfirmTripResponse, Run } from '../types/smarttrip'
 import {
   applyDraft, emptyForm, FIELD_LABEL, newEventRow, SERVER_FIELD, validateTripForm,
@@ -29,6 +30,16 @@ function Field({ id, label, hint, error, children }: {
     {hint && <small id={`${id}-hint`} className="text-[#4e615b]">{hint}</small>}
     {error && <small id={`${id}-error`} className="font-medium text-[#8f2632]">{error}</small>}
   </div>
+}
+
+function jumpToField(e: MouseEvent<HTMLAnchorElement>, id: string) {
+  const target = document.getElementById(id)
+  if (!target) return
+  e.preventDefault()
+  const field = document.querySelector(`label[for="${id}"]`)?.parentElement ?? target
+  const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  field.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'center' })
+  target.focus({ preventScroll: true })
 }
 
 // 给输入框统一加上 aria 属性，让读屏器读出提示与错误
@@ -148,6 +159,8 @@ export default function TripInputPage() {
   }
   const inputIdFor = (key: string) => key.startsWith('event.') ? key.replace(/\./g, '-') : key
 
+  usePageTitle('Plan a trip')
+
   return <section className="mx-auto max-w-6xl">
     <div className="flex flex-wrap items-center gap-3">
       <h1>Plan a trip</h1>
@@ -160,7 +173,7 @@ export default function TripInputPage() {
         <p className="font-semibold text-[#8f2632]">{formError || 'Please fix the following before continuing:'}</p>
         {errorList.length > 0 && <ul className="mt-2 list-disc pl-5">
           {errorList.map(([key, message]) => <li key={key}>
-            <a href={`#${inputIdFor(key)}`} className="text-[#8f2632] underline">{labelFor(key)}: {message}</a>
+            <a href={`#${inputIdFor(key)}`} onClick={e => jumpToField(e, inputIdFor(key))} className="text-[#8f2632]! underline">{labelFor(key)}: {message}</a>
           </li>)}
         </ul>}
       </div>
@@ -169,8 +182,9 @@ export default function TripInputPage() {
     <form noValidate onSubmit={submit} className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(18rem,1fr)]">
       <div className="grid gap-6">
         {/* 1. 自然语言目标 */}
-        <fieldset className="grid gap-3 rounded-xl border border-[#cddad5] bg-white p-5">
-          <legend className="px-1 text-lg font-semibold">Describe your trip</legend>
+        <fieldset className="rounded-xl border border-[#cddad5] bg-white p-5">
+          <legend className="float-left mb-4 w-full text-lg font-semibold">Describe your trip</legend>
+          <div className="clear-left grid gap-3">
           <Field id="raw_goal" label="Travel goal" error={fieldError('raw_goal')}
             hint="Optional. For example: Three days in Tokyo for business from Shanghai, CNY 5000.">
             <textarea {...describe('raw_goal', fieldError('raw_goal'), true)} rows={3} className={input}
@@ -186,12 +200,14 @@ export default function TripInputPage() {
               ? 'All required fields were filled from your goal. Check them below.'
               : `Filled what we could. Please add: ${missing.map(m => FIELD_LABEL[m] ?? m).join(', ')}.`}
           </p>}
+          </div>
         </fieldset>
 
         {/* 2. 结构化字段 */}
-        <fieldset className="grid gap-4 rounded-xl border border-[#cddad5] bg-white p-5 sm:grid-cols-2">
-          <legend className="px-1 text-lg font-semibold">Trip details</legend>
-          <Field id="origin" label="From" error={fieldError('origin')}>
+        <fieldset className="rounded-xl border border-[#cddad5] bg-white p-5">
+          <legend className="float-left mb-4 w-full text-lg font-semibold">Trip details</legend>
+          <div className="clear-left grid gap-4 sm:grid-cols-2">
+              <Field id="origin" label="From" error={fieldError('origin')}>
             <input {...describe('origin', fieldError('origin'))} className={input} autoComplete="off"
               value={form.origin} onChange={e => update('origin', e.target.value)} />
           </Field>
@@ -232,11 +248,13 @@ export default function TripInputPage() {
                 value={form.preferences} onChange={e => update('preferences', e.target.value)} />
             </Field>
           </div>
+          </div>
         </fieldset>
 
         {/* 3. 固定日程（硬约束，规划时不会被移动） */}
-        <fieldset className="grid gap-4 rounded-xl border border-[#cddad5] bg-white p-5">
-          <legend className="px-1 text-lg font-semibold">Fixed events</legend>
+        <fieldset className="rounded-xl border border-[#cddad5] bg-white p-5">
+          <legend className="float-left mb-4 w-full text-lg font-semibold">Fixed events</legend>
+          <div className="clear-left grid gap-4">
           <p className="text-[#4e615b]">Meetings that cannot move. Times are local to the trip's time zone
             {form.timezone.trim() ? ` (${form.timezone.trim()})` : ''}. Each one is <strong>LOCKED</strong> during planning.</p>
           {form.events.length === 0 && <p className="italic text-[#4e615b]">No fixed events.</p>}
@@ -279,13 +297,15 @@ export default function TripInputPage() {
               Add fixed event
             </button>
           </div>
+          </div>
         </fieldset>
       </div>
 
       {/* 4. 右侧：授权与确认 */}
       <aside className="grid content-start gap-4">
-        <fieldset className="grid gap-4 rounded-xl border border-[#cddad5] bg-white p-5">
-          <legend className="px-1 text-lg font-semibold">Data and permissions</legend>
+        <fieldset className="rounded-xl border border-[#cddad5] bg-white p-5">
+          <legend className="float-left mb-4 w-full text-lg font-semibold">Data and permissions</legend>
+          <div className="clear-left grid gap-4">
           <div className="flex gap-3">
             <input {...describe('demo_ack', fieldError('demo_ack'), true)} type="checkbox" className="mt-1 size-5 shrink-0"
               checked={form.demoAck} onChange={e => update('demoAck', e.target.checked)} />
@@ -302,6 +322,7 @@ export default function TripInputPage() {
               <label htmlFor="model_consent" className="font-semibold">Allow AI model assistance (optional)</label>
               <small id="model_consent-hint" className="text-[#4e615b]">Shares trip details with names, meeting titles and contact details removed. If unticked, the deterministic demo planner is used.</small>
             </div>
+          </div>
           </div>
         </fieldset>
 

@@ -7,6 +7,7 @@ import ValidationBanner from '../components/ValidationBanner'
 import { CATEGORY_LABEL, formatAmount, formatDay, formatTime, localDate } from '../lib/format'
 import { subtractAmounts } from '../lib/money'
 import type { Version } from '../types/smarttrip'
+import { usePageTitle } from '../lib/usePageTitle'
 
 const MESSAGES: Record<string, string> = {
   VERSION_CONFLICT: 'Another version was accepted in the meantime. Reload the page and compare again.',
@@ -96,6 +97,8 @@ export default function RevisionComparePage() {
     finally { setBusy(null) }
   }
 
+  usePageTitle(pair || notice ? 'Compare versions' : null)
+
   if (error && !pair) return <p role="alert">{error}</p>
   if (notice) return <section className="rounded-xl border border-[#cddad5] bg-white p-5">
     <h1>Compare versions</h1>
@@ -130,7 +133,7 @@ export default function RevisionComparePage() {
         <caption className="mb-2 text-left text-lg font-bold">What changes</caption>
         <thead>
           <tr className="border-b-2 border-[#cddad5] text-sm text-[#4e615b]">
-            <th scope="col" className="py-2 pr-3 text-left font-semibold"></th>
+            <th scope="col" className="py-2 pr-3 text-left font-semibold"><span className="sr-only">Item</span></th>
             <th scope="col" className="py-2 pr-3 text-right font-semibold">Version {current.version_num} (accepted)</th>
             <th scope="col" className="py-2 pr-3 text-right font-semibold">Version {candidate.version_num} (candidate)</th>
             <th scope="col" className="py-2 text-right font-semibold">Change</th>

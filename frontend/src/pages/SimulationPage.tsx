@@ -4,6 +4,7 @@ import { ApiError } from '../api/client'
 import { createSimulation, getVersion, listVersions } from '../api/runs'
 import { formatAmount } from '../lib/format'
 import type { SimulationReceipt, Source, Version } from '../types/smarttrip'
+import { usePageTitle } from '../lib/usePageTitle'
 
 const MESSAGES: Record<string, string> = {
   VERSION_NOT_ACCEPTED: 'This plan is no longer your accepted plan. Go back and review it again.',
@@ -73,6 +74,8 @@ export default function SimulationPage() {
   }
 
   const back = <Link to={`/trips/${tripId}${version ? `?version=${version.version_id}` : ''}`} className="font-semibold">Back to the plan</Link>
+
+  usePageTitle(receipt ? 'Simulation complete' : version || notice ? 'Simulate booking' : null, receipt ? 'receipt' : '')
 
   if (error && !version) return <p role="alert">{error}</p>
   if (notice) return <section className="rounded-xl border border-[#cddad5] bg-white p-5">
