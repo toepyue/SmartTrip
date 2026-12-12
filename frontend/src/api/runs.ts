@@ -3,6 +3,7 @@
 import { api, ApiError } from './client'
 import { USE_MOCK } from './trips'
 import cases from './mocks/tokyoCases.json'
+import revision from './mocks/tokyoRevision.json'
 import type { Run, Version, VersionList } from '../types/smarttrip'
 
 export type MockCase = 'baseline' | 'transfer_conflict' | 'missing_fx'
@@ -13,6 +14,7 @@ export const MOCK_CASES: { id: MockCase; label: string }[] = [
 ]
 
 const fixtures = cases as unknown as Record<MockCase, { queued_run: Run; terminal_run: Run; version_response: Version }>
+const mockVersions: Version[] = [...Object.values(fixtures).map(c => c.version_response), revision as unknown as Version]
 const root = (tripId: string) => `/api/v1/trips/${encodeURIComponent(tripId)}`
 const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
 const mockPolls = new Map<string, number>()
@@ -59,9 +61,9 @@ export async function stopRun(tripId: string, runId: string): Promise<Run> {
 export async function getVersion(tripId: string, versionId: string): Promise<Version> {
   if (!USE_MOCK) return api(`${root(tripId)}/versions/${encodeURIComponent(versionId)}`)
   await wait(300)
-  const found = Object.values(fixtures).find(c => c.version_response.version_id === versionId)
+  const found = mockVersions.find(v => v.version_id === versionId)
   if (!found) throw new ApiError(404, 'Version not found.', 'NOT_FOUND')
-  return mockVersion(found.version_response, tripId)
+  return mockVersion(found, tripId)
 }
 
 function mockVersion(v: Version, tripId: string): Version {
@@ -83,8 +85,7 @@ export async function waitForRun(tripId: string, run: Run, onUpdate: (run: Run) 
 export async function listVersions(tripId: string): Promise<VersionList> {
   if (!USE_MOCK) return api(`${root(tripId)}/versions`)
   await wait(300)
-  const versions = Object.values(fixtures)
-    .map(c => c.version_response)
+  const versions = [...mockVersions]
     .sort((a, b) => b.version_num - a.version_num)
     .map(v => ({
       version_id: v.version_id, version_num: v.version_num, state: mockStates.get(v.version_id) ?? v.state,

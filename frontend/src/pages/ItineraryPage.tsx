@@ -61,6 +61,13 @@ export default function ItineraryPage() {
     return () => { ignore = true }
   }, [id, versionId])
 
+  const acceptedId = list?.current_accepted_version_id ?? null
+  const compareTarget = !acceptedId || !version ? undefined
+    : version.state === 'Candidate' && version.version_id !== acceptedId ? version
+    : version.version_id === acceptedId
+      ? list?.versions.find(v => v.state === 'Candidate' && v.validation_status === 'Valid against evidence')
+      : undefined
+
   return <section className="mx-auto grid max-w-6xl gap-4">
     {USE_MOCK && <div className="flex flex-wrap items-center gap-2">
       <span className="rounded bg-[#fff1c2] px-2 py-0.5 text-sm font-bold text-[#5c4300]">MOCK</span>
@@ -90,6 +97,14 @@ export default function ItineraryPage() {
           onOpenEvidence={setOpenSource} />
         <BudgetSummary budget={version.validation.budget} />
       </div>
+      {compareTarget && <p>
+        <Link to={`/trips/${version.trip_id}/compare?candidate=${compareTarget.version_id}`} className="font-semibold">
+          {compareTarget.version_id === version.version_id
+            ? 'Compare with your accepted plan'
+            : `Compare your accepted plan with the newer candidate (version ${compareTarget.version_num})`}
+        </Link>
+      </p>}
+
       <VersionActions version={version} currentAcceptedId={list?.current_accepted_version_id ?? null}
         onChanged={updated => {
           setVersion(updated)
