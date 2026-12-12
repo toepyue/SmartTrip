@@ -5,7 +5,7 @@ export default function BudgetSummary({ budget }: { budget: CalculateBudgetRespo
   // 1. No budget report at all
   if (budget === null) {
     return <section className="rounded-xl border border-[#cddad5] bg-white p-5">
-      <h2 className="text-lg font-semibold">Budget</h2>
+      <h2 className="text-lg font-bold">Budget</h2>
       <p className="mt-2">Budget was not calculated for this version.</p>
     </section>
   }
@@ -13,7 +13,7 @@ export default function BudgetSummary({ budget }: { budget: CalculateBudgetRespo
   // 2. Total unknown, e.g. missing exchange rate (exact text from docs/09)
   if (budget.grand_total === null) {
     return <section className="rounded-xl border-2 border-[#b58100] bg-[#fff8e1] p-5">
-      <h2 className="text-lg font-semibold">Budget</h2>
+      <h2 className="text-lg font-bold">Budget</h2>
       <p className="mt-2 font-semibold text-[#5c4300]">
         {budget.error_code === 'UNKNOWN_FX' ? 'Budget unavailable: missing exchange rate.' : 'Budget unavailable.'}
       </p>
@@ -30,7 +30,7 @@ export default function BudgetSummary({ budget }: { budget: CalculateBudgetRespo
 
   return <section className="rounded-xl border border-[#cddad5] bg-white p-5">
     <table className="w-full">
-      <caption className="mb-2 text-left text-lg font-semibold">Budget</caption>
+      <caption className="mb-2 text-left text-lg font-bold">Budget</caption>
       <thead className="sr-only">
         <tr><th scope="col">Category</th><th scope="col">Amount</th></tr>
       </thead>
@@ -42,11 +42,11 @@ export default function BudgetSummary({ budget }: { budget: CalculateBudgetRespo
       </tbody>
       <tfoot>
         <tr>
-          <th scope="row" className="pt-3 text-left">Total</th>
+          <th scope="row" className="pt-3 text-left font-semibold">Total</th>
           <td className="pt-3 text-right font-semibold tabular-nums">{formatAmount(budget.grand_total, currency)}</td>
         </tr>
         <tr className={overBudget ? 'text-[#8f2632]' : ''}>
-          <th scope="row" className="py-1 text-left">{overBudget ? 'Over budget by' : 'Remaining budget'}</th>
+          <th scope="row" className="py-1 text-left font-semibold">{overBudget ? 'Over budget by' : 'Remaining budget'}</th>
           <td className="py-1 text-right font-semibold tabular-nums">
             {formatAmount(overBudget ? budget.headroom!.slice(1) : budget.headroom, currency)}
           </td>
