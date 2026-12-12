@@ -4,19 +4,20 @@
 - GET  /api/v1/trips/{id}/versions/{ver_id}            查看方案与证据
 - POST /api/v1/trips/{id}/versions/{ver_id}/accept     原子化接受（乐观锁+幂等）
 - POST /api/v1/trips/{id}/versions/{ver_id}/reject     拒绝
-- GET  /api/v1/trips/{id}/versions/{ver_id}/export     导出 HTML/ICS（M3）
+- GET  /api/v1/trips/{id}/versions/{ver_id}/export     导出 HTML/ICS
 """
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Depends, Header
+from fastapi import APIRouter, Depends, Header, Query, Response
 from pydantic import BaseModel, ConfigDict
 
 from app.adapters.base import demo_clock
 from app.api.deps import CurrentUser, DB
-from app.db.repository import get_version
+from app.db.repository import get_version, require_owned_trip
+from app.services.export_service import render_html, render_ics
 from app.services.version_service import accept_version, list_versions, reject_version
 
 router = APIRouter(prefix="/api/v1/trips/{trip_id}/versions", tags=["versions"])
@@ -56,3 +57,18 @@ def accept(
 @router.post("/{version_id}/reject")
 def reject(trip_id: str, version_id: str, db: DB, user: CurrentUser) -> dict[str, Any]:
     return reject_version(db, user.id, trip_id, version_id)
+
+
+@router.get("/{version_id}/export")
+def export(
+    trip_id: str, version_id: str, db: DB, user: CurrentUser, now: Clock,
+    fmt: Annotated[Literal["html", "ics"], Query(alias="format")] = "html",
+) -> Response:
+    trip = require_owned_trip(db, user.id, trip_id)
+    version = get_version(db, user.id, trip_id, version_id)
+    filename = f"smarttrip-trip-v{version['version_num']}.{fmt}"
+    if fmt == "ics":
+        body, media = render_ics(version, trip.title, now), "text/calendar; charset=utf-8"
+    else:
+        body, media = render_html(version, trip.title), "text/html; charset=utf-8"
+    return Response(body, media_type=media, headers={"Content-Disposition": f'attachment; filename="{filename}"'})

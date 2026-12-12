@@ -261,6 +261,10 @@ smarttrip/
 
 `POST /api/v1/trips/{id}/versions/{ver_id}/reject`：无请求体。`Candidate` 改为 `Rejected` 并返回 200 和 `Version`；对已拒绝版本重复调用返回相同结果；其他状态返回 `409 VERSION_NOT_CANDIDATE`。拒绝从不改变当前已接受版本。
 
+**导出（王，UC-09）**
+
+`GET /api/v1/trips/{id}/versions/{ver_id}/export?format=html|ics`，`format` 缺省为 `html`，其他值返回 `400 INVALID_INPUT`。响应带 `Content-Disposition: attachment; filename="smarttrip-trip-v<版本号>.<格式>"`。`html` 为 `text/html`，单文件、无外部资源与脚本，含状态、时间轴（当地时间）、预算、假设与证据来源及 `MOCK` 标识；`ics` 为 `text/calendar`，符合 RFC 5545（CRLF、75 字节折行、转义），固定偏移时区（如 `Asia/Tokyo`）带 `VTIMEZONE` 与 `TZID`，有夏令时的时区改用 UTC；每个行程项一个 `VEVENT`，`UID` 稳定，已接受版本为 `STATUS:CONFIRMED`，其余为 `TENTATIVE`。导出只生成文件，从不写入外部日历。
+
 ---
 
 ## 5. 种子演示数据集（东京 Demo Fixture）
