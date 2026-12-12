@@ -15,7 +15,8 @@ export const MOCK_CASES: { id: MockCase; label: string }[] = [
 const fixtures = cases as unknown as Record<MockCase, { queued_run: Run; terminal_run: Run; version_response: Version }>
 const root = (tripId: string) => `/api/v1/trips/${encodeURIComponent(tripId)}`
 const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
-const mockPolls = new Map<string, number>() // run_id → 已轮询次数
+const mockPolls = new Map<string, number>()
+const mockCanceled = new Set<string>()
 
 export async function startRun(tripId: string, inputVersionId: string, mockCase: MockCase = 'baseline'): Promise<Run> {
   if (!USE_MOCK) {
@@ -24,6 +25,7 @@ export async function startRun(tripId: string, inputVersionId: string, mockCase:
   await wait(300)
   const run = { ...fixtures[mockCase].queued_run, trip_id: tripId, input_version_id: inputVersionId }
   mockPolls.set(run.run_id, 0)
+  mockCanceled.delete(run.run_id)
   return run
 }
 
@@ -32,11 +34,23 @@ export async function getRun(tripId: string, runId: string): Promise<Run> {
   await wait(300)
   const found = Object.values(fixtures).find(c => c.queued_run.run_id === runId)
   if (!found) throw new ApiError(404, 'Run not found.', 'NOT_FOUND')
+  if (mockCanceled.has(runId)) return { ...found.queued_run, trip_id: tripId, status: 'Canceled' }
   const polls = (mockPolls.get(runId) ?? 0) + 1
   mockPolls.set(runId, polls)
-  // 第一次轮询返回 Running，之后返回终态，模拟真实运行的进度
+  
   if (polls < 2) return { ...found.queued_run, trip_id: tripId, status: 'Running' }
   return { ...found.terminal_run, trip_id: tripId }
+}
+
+export async function stopRun(tripId: string, runId: string): Promise<Run> {
+  if (!USE_MOCK) return api(`${root(tripId)}/runs/${encodeURIComponent(runId)}/stop`, { method: 'POST' })
+  await wait(200)
+  const found = Object.values(fixtures).find(c => c.queued_run.run_id === runId)
+  if (!found) throw new ApiError(404, 'Run not found.', 'NOT_FOUND')
+  
+  if ((mockPolls.get(runId) ?? 0) >= 2) return { ...found.terminal_run, trip_id: tripId }
+  mockCanceled.add(runId)
+  return { ...found.queued_run, trip_id: tripId, status: 'Canceled' }
 }
 
 export async function getVersion(tripId: string, versionId: string): Promise<Version> {
