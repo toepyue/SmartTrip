@@ -17,6 +17,9 @@ const root = (tripId: string) => `/api/v1/trips/${encodeURIComponent(tripId)}`
 const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
 const mockPolls = new Map<string, number>()
 const mockCanceled = new Set<string>()
+const mockStates = new Map<string, Version['state']>()
+const mockKeys = new Map<string, string>()
+let mockAccepted: string | null = null
 
 export async function startRun(tripId: string, inputVersionId: string, mockCase: MockCase = 'baseline'): Promise<Run> {
   if (!USE_MOCK) {
@@ -58,7 +61,11 @@ export async function getVersion(tripId: string, versionId: string): Promise<Ver
   await wait(300)
   const found = Object.values(fixtures).find(c => c.version_response.version_id === versionId)
   if (!found) throw new ApiError(404, 'Version not found.', 'NOT_FOUND')
-  return { ...found.version_response, trip_id: tripId }
+  return mockVersion(found.version_response, tripId)
+}
+
+function mockVersion(v: Version, tripId: string): Version {
+  return { ...v, trip_id: tripId, state: mockStates.get(v.version_id) ?? v.state }
 }
 
 // 轮询直到终态：每秒一次（docs/09 规定的频率）。signal 用于离开页面时停止轮询。
@@ -80,8 +87,44 @@ export async function listVersions(tripId: string): Promise<VersionList> {
     .map(c => c.version_response)
     .sort((a, b) => b.version_num - a.version_num)
     .map(v => ({
-      version_id: v.version_id, version_num: v.version_num, state: v.state,
+      version_id: v.version_id, version_num: v.version_num, state: mockStates.get(v.version_id) ?? v.state,
       validation_status: v.validation.status, created_at: '2026-11-16T00:00:00Z',
     }))
-  return { trip_id: tripId, current_accepted_version_id: null, versions }
+  return { trip_id: tripId, current_accepted_version_id: mockAccepted, versions }
+}
+
+export async function acceptVersion(
+  tripId: string, versionId: string, baseVersionId: string | null, idempotencyKey: string,
+): Promise<Version> {
+  if (!USE_MOCK) {
+    return api(`${root(tripId)}/versions/${encodeURIComponent(versionId)}/accept`, {
+      method: 'POST', headers: { 'Idempotency-Key': idempotencyKey },
+      body: JSON.stringify({ base_version_id: baseVersionId }),
+    })
+  }
+  await wait(300)
+  const current = await getVersion(tripId, versionId)
+  const usedFor = mockKeys.get(idempotencyKey)
+  if (usedFor === versionId) return current
+  if (usedFor) throw new ApiError(409, 'This Idempotency-Key was already used for another version.', 'IDEMPOTENCY_KEY_REUSED')
+  if (current.state !== 'Candidate') throw new ApiError(409, `Only candidate versions can be accepted; this one is ${current.state}.`, 'VERSION_NOT_CANDIDATE')
+  if (baseVersionId !== mockAccepted) throw new ApiError(409, 'Another version was accepted meanwhile. Reload and review again.', 'VERSION_CONFLICT', 'base_version_id')
+  if (current.validation.status !== 'Valid against evidence') {
+    throw new ApiError(422, `Only versions that are Valid against evidence can be accepted; this one is ${current.validation.status}.`, 'NOT_VALID')
+  }
+  if (mockAccepted) mockStates.set(mockAccepted, 'Historical')
+  mockStates.set(versionId, 'Accepted')
+  mockKeys.set(idempotencyKey, versionId)
+  mockAccepted = versionId
+  return { ...current, state: 'Accepted' }
+}
+
+export async function rejectVersion(tripId: string, versionId: string): Promise<Version> {
+  if (!USE_MOCK) return api(`${root(tripId)}/versions/${encodeURIComponent(versionId)}/reject`, { method: 'POST' })
+  await wait(300)
+  const current = await getVersion(tripId, versionId)
+  if (current.state === 'Rejected') return current
+  if (current.state !== 'Candidate') throw new ApiError(409, `Only candidate versions can be rejected; this one is ${current.state}.`, 'VERSION_NOT_CANDIDATE')
+  mockStates.set(versionId, 'Rejected')
+  return { ...current, state: 'Rejected' }
 }

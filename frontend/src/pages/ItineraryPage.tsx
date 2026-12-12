@@ -3,11 +3,12 @@ import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { getVersion, listVersions, MOCK_CASES } from '../api/runs'
 import type { MockCase } from '../api/runs'
 import { USE_MOCK } from '../api/trips'
-import type { Version } from '../types/smarttrip'
+import type { Version, VersionList } from '../types/smarttrip'
 import ValidationBanner from '../components/ValidationBanner'
 import BudgetSummary from '../components/BudgetSummary'
 import Timeline from '../components/Timeline'
 import EvidenceDrawer from '../components/EvidenceDrawer'
+import VersionActions from '../components/VersionActions'
 
 // version_id of each mock case (from tokyoCases.json)
 const MOCK_VERSION_IDS: Record<MockCase, string> = {
@@ -26,6 +27,7 @@ export default function ItineraryPage() {
   const [version, setVersion] = useState<Version | null>(null)
   const [error, setError] = useState('')
   const [openSource, setOpenSource] = useState<string | null>(null)
+  const [list, setList] = useState<VersionList | null>(null)
   const [noVersions, setNoVersions] = useState(false)
   const versionId = versionParam ?? (USE_MOCK ? MOCK_VERSION_IDS[mockCase] : null)
   const activeCase = (Object.keys(MOCK_VERSION_IDS) as MockCase[]).find(c => MOCK_VERSION_IDS[c] === versionId)
@@ -52,6 +54,9 @@ export default function ItineraryPage() {
     setError('')
     getVersion(id ?? '', versionId)
       .then(v => { if (!ignore) setVersion(v) })
+      .catch(e => { if (!ignore) setError(e.message) })
+    listVersions(id ?? '')
+      .then(l => { if (!ignore) setList(l) })
       .catch(e => { if (!ignore) setError(e.message) })
     return () => { ignore = true }
   }, [id, versionId])
@@ -85,6 +90,12 @@ export default function ItineraryPage() {
           onOpenEvidence={setOpenSource} />
         <BudgetSummary budget={version.validation.budget} />
       </div>
+      <VersionActions version={version} currentAcceptedId={list?.current_accepted_version_id ?? null}
+        onChanged={updated => {
+          setVersion(updated)
+          listVersions(id ?? '').then(setList).catch(() => {})
+        }} />
+
       {version.validation.assumptions.length > 0 && <p className="text-[#4e615b]">
         Assumptions: {version.validation.assumptions.join(' ')}
       </p>}
