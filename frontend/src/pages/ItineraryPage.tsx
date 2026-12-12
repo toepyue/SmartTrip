@@ -5,6 +5,7 @@ import type { MockCase } from '../api/runs'
 import { USE_MOCK } from '../api/trips'
 import type { Version } from '../types/smarttrip'
 import ValidationBanner from '../components/ValidationBanner'
+import BudgetSummary from '../components/BudgetSummary'
 
 // version_id of each mock case (from tokyoCases.json)
 const MOCK_VERSION_IDS: Record<MockCase, string> = {
@@ -49,7 +50,7 @@ export default function ItineraryPage() {
       <h1>Version {version.version_num} · {version.state}</h1>
       <ValidationBanner status={version.validation.status}
         reasons={version.validation.reasons} />
-
+      <BudgetSummary budget={version.validation.budget} />
       {version.validation.assumptions.length > 0 && <p className="text-[#4e615b]">
         Assumptions: {version.validation.assumptions.join(' ')}
       </p>}
