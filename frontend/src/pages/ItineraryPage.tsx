@@ -9,6 +9,7 @@ import BudgetSummary from '../components/BudgetSummary'
 import Timeline from '../components/Timeline'
 import EvidenceDrawer from '../components/EvidenceDrawer'
 import VersionActions from '../components/VersionActions'
+import ExportLinks from '../components/ExportLinks'
 
 // version_id of each mock case (from tokyoCases.json)
 const MOCK_VERSION_IDS: Record<MockCase, string> = {
@@ -110,6 +111,8 @@ export default function ItineraryPage() {
           setVersion(updated)
           listVersions(id ?? '').then(setList).catch(() => {})
         }} />
+
+      <ExportLinks version={version} />
 
       {version.validation.assumptions.length > 0 && <p className="text-[#4e615b]">
         Assumptions: {version.validation.assumptions.join(' ')}
