@@ -112,6 +112,12 @@ export default function ItineraryPage() {
           listVersions(id ?? '').then(setList).catch(() => {})
         }} />
 
+      {version.state === 'Accepted' && <p>
+        <Link to={`/trips/${version.trip_id}/simulate?version=${version.version_id}`} className="font-semibold">
+          Simulate booking (no real booking or payment)
+        </Link>
+      </p>}
+
       <ExportLinks version={version} />
 
       {version.validation.assumptions.length > 0 && <p className="text-[#4e615b]">

@@ -4,7 +4,7 @@ import { api, ApiError } from './client'
 import { USE_MOCK } from './trips'
 import cases from './mocks/tokyoCases.json'
 import revision from './mocks/tokyoRevision.json'
-import type { Run, Version, VersionList } from '../types/smarttrip'
+import type { Run, SimulationReceipt, Version, VersionList } from '../types/smarttrip'
 
 export type MockCase = 'baseline' | 'transfer_conflict' | 'missing_fx'
 export const MOCK_CASES: { id: MockCase; label: string }[] = [
@@ -22,6 +22,7 @@ const mockCanceled = new Set<string>()
 const mockStates = new Map<string, Version['state']>()
 const mockKeys = new Map<string, string>()
 let mockAccepted: string | null = null
+const mockReceipts = new Map<string, SimulationReceipt>()
 
 export async function startRun(tripId: string, inputVersionId: string, mockCase: MockCase = 'baseline'): Promise<Run> {
   if (!USE_MOCK) {
@@ -128,4 +129,35 @@ export async function rejectVersion(tripId: string, versionId: string): Promise<
   if (current.state !== 'Candidate') throw new ApiError(409, `Only candidate versions can be rejected; this one is ${current.state}.`, 'VERSION_NOT_CANDIDATE')
   mockStates.set(versionId, 'Rejected')
   return { ...current, state: 'Rejected' }
+}
+
+export async function createSimulation(
+  tripId: string, versionId: string, optionSourceId: string, idempotencyKey: string,
+): Promise<SimulationReceipt> {
+  if (!USE_MOCK) {
+    return api(`${root(tripId)}/simulations`, {
+      method: 'POST', headers: { 'Idempotency-Key': idempotencyKey },
+      body: JSON.stringify({ version_id: versionId, option_source_id: optionSourceId, acknowledged: true }),
+    })
+  }
+  await wait(400)
+  const repeated = mockReceipts.get(idempotencyKey)
+  if (repeated) return repeated
+  if (versionId !== mockAccepted) throw new ApiError(409, 'Only your accepted plan can be handed off.', 'VERSION_NOT_ACCEPTED')
+  const version = await getVersion(tripId, versionId)
+  const option = version.evidence.find(e => e.source_id === optionSourceId)
+  const hotel = option?.category === 'lodging'
+  if (!option || !(hotel || option.category === 'transport')) {
+    throw new ApiError(422, 'Choose a hotel or flight from this plan.', 'INVALID_OPTION', 'option_source_id')
+  }
+  const receipt: SimulationReceipt = {
+    receipt_id: crypto.randomUUID(), trip_id: tripId, version_id: versionId, version_num: version.version_num,
+    action_type: hotel ? 'simulate_hotel_selection' : 'simulate_flight_selection',
+    option_source_id: optionSourceId,
+    disclosed_amount: String(hotel ? option.payload.total : option.payload.price),
+    currency: String(option.payload.currency), actual_charge: '0.00',
+    mode: 'MOCK', external_sharing: 'none', acknowledged: true, created_at: new Date().toISOString(),
+  }
+  mockReceipts.set(idempotencyKey, receipt)
+  return receipt
 }

@@ -207,3 +207,19 @@ export interface VersionList {
   current_accepted_version_id: string | null
   versions: VersionSummary[]
 }
+
+export interface SimulationReceipt {
+  receipt_id: string
+  trip_id: string
+  version_id: string
+  version_num: number
+  action_type: 'simulate_hotel_selection' | 'simulate_flight_selection'
+  option_source_id: string
+  disclosed_amount: string
+  currency: string
+  actual_charge: string
+  mode: 'MOCK'
+  external_sharing: 'none'
+  acknowledged: boolean
+  created_at: string
+}
