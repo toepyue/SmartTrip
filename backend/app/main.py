@@ -10,7 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException
 
-from app.api import auth, calculation, planning, trips
+from app.api import auth, calculation, planning, trips, versions
 from app.config import settings
 from app.db.database import engine, initialize_database
 
@@ -68,3 +68,4 @@ app.include_router(trips.router)
 # 其余业务路由就绪后由各负责人提供 router，再由 P2 在此挂载。
 app.include_router(calculation.router)
 app.include_router(planning.router)
+app.include_router(versions.router)
