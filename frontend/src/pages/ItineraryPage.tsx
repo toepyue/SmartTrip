@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { useParams } from 'react-router-dom'
+import { useParams, useSearchParams } from 'react-router-dom'
 import { getVersion, MOCK_CASES } from '../api/runs'
 import type { MockCase } from '../api/runs'
 import { USE_MOCK } from '../api/trips'
@@ -19,26 +19,30 @@ const caseButton = 'rounded-md border border-[#086053] px-3 py-1.5 font-semibold
 
 export default function ItineraryPage() {
   const { id } = useParams()
+  const [searchParams, setSearchParams] = useSearchParams()
+  const versionParam = searchParams.get('version')
   const [mockCase, setMockCase] = useState<MockCase>('baseline')
   const [version, setVersion] = useState<Version | null>(null)
   const [error, setError] = useState('')
+  const versionId = versionParam ?? MOCK_VERSION_IDS[mockCase]
 
   useEffect(() => {
     let ignore = false
     setVersion(null)
     setError('')
-    getVersion(id ?? '', MOCK_VERSION_IDS[mockCase])
+    getVersion(id ?? '', versionId)
       .then(v => { if (!ignore) setVersion(v) })
       .catch(e => { if (!ignore) setError(e.message) })
     return () => { ignore = true }
-  }, [id, mockCase])
+  }, [id, versionId])
 
   return <section className="mx-auto grid max-w-6xl gap-4">
     {USE_MOCK && <div className="flex flex-wrap items-center gap-2">
       <span className="rounded bg-[#fff1c2] px-2 py-0.5 text-sm font-bold text-[#5c4300]">MOCK</span>
       {MOCK_CASES.map(c =>
         <button key={c.id} type="button" className={caseButton}
-          aria-pressed={mockCase === c.id} onClick={() => setMockCase(c.id)}>
+          aria-pressed={!versionParam && mockCase === c.id}
+          onClick={() => { setMockCase(c.id); setSearchParams({}) }}>
           {c.label}
         </button>
       )}

@@ -1,14 +1,19 @@
 // UI-01 行程录入与授权（王华川 / P4）
 // 左侧：自然语言目标 → [Review extracted inputs] → 结构化字段与固定日程；右侧：演示数据确认与可选模型授权。
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import type { FormEvent, ReactNode } from 'react'
 import { ApiError } from '../api/client'
 import { confirmTrip, createTrip, setConsent, USE_MOCK } from '../api/trips'
-import type { ConfirmTripResponse } from '../types/smarttrip'
+import { MOCK_CASES, startRun, stopRun, waitForRun } from '../api/runs'
+import type { MockCase } from '../api/runs'
+import RunProgressBar from '../components/RunProgressBar'
+import type { ConfirmTripResponse, Run } from '../types/smarttrip'
 import {
   applyDraft, emptyForm, FIELD_LABEL, newEventRow, SERVER_FIELD, validateTripForm,
 } from '../lib/tripValidation'
 import type { EventRow, FieldErrors, TripForm } from '../lib/tripValidation'
+
 
 const input = 'w-full min-w-0 rounded-md border border-[#71837e] bg-white px-3 py-2 aria-[invalid=true]:border-[#8f2632] aria-[invalid=true]:border-2'
 const primary = 'rounded-md bg-[#086053] px-4 py-2.5 font-semibold text-white disabled:opacity-60'
@@ -41,6 +46,15 @@ export default function TripInputPage() {
   const [formError, setFormError] = useState('')
   const [confirmed, setConfirmed] = useState<ConfirmTripResponse | null>(null)
   const summaryRef = useRef<HTMLDivElement>(null)
+  const [run, setRun] = useState<Run | null>(null)
+  const [stopping, setStopping] = useState(false)
+  const [mockCase, setMockCase] = useState<MockCase>('baseline')
+  const pollRef = useRef<AbortController | null>(null)
+  const progressRef = useRef<HTMLDivElement>(null)
+  const navigate = useNavigate()
+  const running = run?.status === 'Queued' || run?.status === 'Running'
+
+  useEffect(() => () => pollRef.current?.abort(), [])
 
   function update<K extends keyof TripForm>(key: K, value: TripForm[K]) {
     setForm(f => ({ ...f, [key]: value }))
@@ -82,13 +96,45 @@ export default function TripInputPage() {
     if (!request) { showErrors(found); return }
     setBusy('confirm'); setErrors({}); setFormError('')
     try {
-      // 没有先点 Review 的话，先用已填字段建一个草稿行程
       const id = tripId ?? (await createTrip({ raw_goal: form.rawGoal.trim() || null, draft: request })).trip_id
       setTripId(id)
       const result = await confirmTrip(id, request)
       await setConsent(id, { model_consent: form.modelConsent })
       setConfirmed(result)
+      void startPlanning(id, result.input_version_id)
     } catch (e) { serverError(e) } finally { setBusy(null) }
+  }
+
+    // 启动一次规划并每秒轮询，结束后有 version_id 就打开结果页（UC-03 / UC-12）
+  async function startPlanning(tripId: string, inputVersionId: string) {
+    pollRef.current?.abort()
+    const controller = new AbortController()
+    pollRef.current = controller
+    setStopping(false)
+    setFormError('')
+
+    try {
+      const started = await startRun(tripId, inputVersionId, mockCase)
+      setRun(started)
+      requestAnimationFrame(() => progressRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }))
+      const finished = await waitForRun(tripId, started, setRun, controller.signal)
+      
+      if (finished.version_id) navigate(`/trips/${finished.trip_id}?version=${finished.version_id}`)
+    } catch (e) {
+      if (e instanceof DOMException && e.name === 'AbortError') return
+      serverError(e)
+    }
+  }
+
+  async function stopPlanning() {
+    if (!run) return
+    setStopping(true)
+    try {
+      const stopped = await stopRun(run.trip_id, run.run_id)
+      pollRef.current?.abort()
+      setRun(stopped)
+      if (stopped.version_id) navigate(`/trips/${stopped.trip_id}?version=${stopped.version_id}`)
+    } catch (e) { serverError(e) } finally { setStopping(false) }
   }
 
   const errorList = Object.entries(errors)
@@ -259,15 +305,30 @@ export default function TripInputPage() {
           </div>
         </fieldset>
 
-        <button type="submit" className={primary} disabled={busy !== null}>
-          {busy === 'confirm' ? 'Confirming…' : 'Confirm inputs'}
+                {USE_MOCK && <div className="grid gap-1">
+          <label htmlFor="mock_case" className="font-semibold">Demo scenario (MOCK)</label>
+          <select id="mock_case" className={input} value={mockCase} disabled={running}
+            onChange={e => setMockCase(e.target.value as MockCase)}>
+            {MOCK_CASES.map(c => <option key={c.id} value={c.id}>{c.label}</option>)}
+          </select>
+        </div>}
+
+        <button type="submit" className={primary} disabled={busy !== null || running}>
+          {busy === 'confirm' ? 'Confirming…' : 'Confirm and plan'}
         </button>
 
-        {confirmed && <div role="status" className="rounded-xl border-2 border-[#086053] bg-[#eef5f2] p-5">
-          <p className="font-semibold">Inputs confirmed (version {confirmed.version_num}).</p>
-          <p className="mt-1 text-sm text-[#4e615b]">Input version: <code className="break-all">{confirmed.input_version_id}</code></p>
-          <p className="mt-2 text-sm">Next: generate an itinerary from these inputs (connected in M2).</p>
-        </div>}
+        {confirmed && <p role="status" className="text-sm text-[#4e615b]">
+          Inputs confirmed (version {confirmed.version_num}).
+        </p>}
+
+        <div ref={progressRef} className="scroll-mt-4">
+          {run && <RunProgressBar run={run} onStop={stopPlanning} stopping={stopping} />}
+        </div>
+
+        {confirmed && run && !running && !run.version_id && <button type="button" className={secondary}
+          onClick={() => startPlanning(confirmed.trip_id, confirmed.input_version_id)}>
+          Try again
+        </button>}
       </aside>
     </form>
   </section>
