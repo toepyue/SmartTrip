@@ -243,6 +243,24 @@ smarttrip/
 | `GET /api/v1/trips/{id}/versions/{ver_id}/export?format=html\|ics` | UC-09 | 下载独立 HTML 行程单或 RFC-5545 ICS 文件 |
 | `POST /api/v1/trips/{id}/simulations` | UC-10 | 幂等创建本地模拟回执（`actual_charge = "0.00"`） |
 
+**接受与拒绝（王，UC-08 / BR-06）**
+
+`POST /api/v1/trips/{id}/versions/{ver_id}/accept`：请求头必带 `Idempotency-Key`，请求体 `{"base_version_id": "<当前已接受版本 ID>" | null}`（取自版本列表的 `current_accepted_version_id`）。成功返回 200 和完整 `Version`（`state="Accepted"`）；原已接受版本改为 `Historical`，行程的 `current_accepted_version_id` 指向新版本，三者在同一事务中完成。证据新鲜度按受控时钟 `demo_clock()` 判断。
+
+| HTTP | error.code | 何时返回 |
+|---|---|---|
+| 400 | `INVALID_INPUT` | 缺少 `Idempotency-Key` 或请求体格式错误 |
+| 409 | `VERSION_CONFLICT` | `base_version_id` 与当前已接受版本不一致（乐观锁） |
+| 409 | `INPUT_VERSION_CONFLICT` | 该版本规划后行程输入已重新确认 |
+| 409 | `VERSION_NOT_CANDIDATE` | 版本不是 `Candidate`（已接受、已拒绝或已成历史） |
+| 409 | `IDEMPOTENCY_KEY_REUSED` | 同一 `Idempotency-Key` 已用于本行程的其他版本 |
+| 422 | `NOT_VALID` | 校验状态不是 `Valid against evidence` |
+| 422 | `EVIDENCE_EXPIRED` | 任一证据快照已过期，`message` 列出来源 ID |
+
+同一 `Idempotency-Key` 重复接受同一版本时返回相同的 200 结果，不重复写入。
+
+`POST /api/v1/trips/{id}/versions/{ver_id}/reject`：无请求体。`Candidate` 改为 `Rejected` 并返回 200 和 `Version`；对已拒绝版本重复调用返回相同结果；其他状态返回 `409 VERSION_NOT_CANDIDATE`。拒绝从不改变当前已接受版本。
+
 ---
 
 ## 5. 种子演示数据集（东京 Demo Fixture）
