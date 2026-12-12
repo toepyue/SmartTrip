@@ -7,6 +7,7 @@ import type { Version } from '../types/smarttrip'
 import ValidationBanner from '../components/ValidationBanner'
 import BudgetSummary from '../components/BudgetSummary'
 import Timeline from '../components/Timeline'
+import EvidenceDrawer from '../components/EvidenceDrawer'
 
 // version_id of each mock case (from tokyoCases.json)
 const MOCK_VERSION_IDS: Record<MockCase, string> = {
@@ -24,7 +25,9 @@ export default function ItineraryPage() {
   const [mockCase, setMockCase] = useState<MockCase>('baseline')
   const [version, setVersion] = useState<Version | null>(null)
   const [error, setError] = useState('')
+  const [openSource, setOpenSource] = useState<string | null>(null)
   const versionId = versionParam ?? MOCK_VERSION_IDS[mockCase]
+  const activeCase = (Object.keys(MOCK_VERSION_IDS) as MockCase[]).find(c => MOCK_VERSION_IDS[c] === versionId)
 
   useEffect(() => {
     let ignore = false
@@ -41,7 +44,7 @@ export default function ItineraryPage() {
       <span className="rounded bg-[#fff1c2] px-2 py-0.5 text-sm font-bold text-[#5c4300]">MOCK</span>
       {MOCK_CASES.map(c =>
         <button key={c.id} type="button" className={caseButton}
-          aria-pressed={!versionParam && mockCase === c.id}
+          aria-pressed={activeCase === c.id}
           onClick={() => { setMockCase(c.id); setSearchParams({}) }}>
           {c.label}
         </button>
@@ -56,12 +59,26 @@ export default function ItineraryPage() {
       <ValidationBanner status={version.validation.status}
         reasons={version.validation.reasons} />
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(18rem,1fr)]">
-        <Timeline items={version.items} ruleResults={version.validation.schedule?.rule_results ?? []} />
+        <Timeline items={version.items} ruleResults={version.validation.schedule?.rule_results ?? []}
+          onOpenEvidence={setOpenSource} />
         <BudgetSummary budget={version.validation.budget} />
       </div>
       {version.validation.assumptions.length > 0 && <p className="text-[#4e615b]">
         Assumptions: {version.validation.assumptions.join(' ')}
       </p>}
+
+      {version.evidence.length > 0 && <section className="rounded-xl border border-[#cddad5] bg-white p-5">
+        <h2 className="text-lg font-bold">Sources</h2>
+        <ul className="mt-2 flex flex-wrap gap-2">
+          {version.evidence.map(src => <li key={src.source_id}>
+            <button type="button" onClick={() => setOpenSource(src.source_id)}
+              className="rounded border border-[#71837e] px-2 py-0.5 text-sm">{src.source_id} · {src.mode}</button>
+          </li>)}
+        </ul>
+      </section>}
+
+      <EvidenceDrawer sourceId={openSource} source={version.evidence.find(s => s.source_id === openSource)}
+        tz={version.items[0]?.tz ?? 'UTC'} onClose={() => setOpenSource(null)} />
     </>}
   </section>
 }

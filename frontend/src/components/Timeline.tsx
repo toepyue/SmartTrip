@@ -3,7 +3,9 @@ import { formatDay, formatTime, localDate } from '../lib/format'
 
 type RuleResult = CheckScheduleResponse['rule_results'][number]
 
-export default function Timeline({ items, ruleResults }: { items: VersionItem[]; ruleResults: RuleResult[] }) {
+export default function Timeline({ items, ruleResults, onOpenEvidence }: {
+  items: VersionItem[]; ruleResults: RuleResult[]; onOpenEvidence: (sourceId: string) => void
+}) {
   // 1. Which items does a failed (or unverifiable) rule point at?
   const problems = new Map<string, RuleResult[]>()
   for (const rule of ruleResults) {
@@ -47,7 +49,9 @@ export default function Timeline({ items, ruleResults }: { items: VersionItem[];
               <div className="flex flex-wrap items-center gap-2">
                 <span>{item.title}</span>
                 {item.locked && <span className="rounded bg-[#e3ece9] px-2 py-0.5 text-xs font-bold">LOCKED</span>}
-                {item.evidence_ids.map(id => <span key={id} className="rounded border border-[#71837e] px-1.5 text-xs">{id}</span>)}
+                {item.evidence_ids.map(id => <button key={id} type="button" onClick={() => onOpenEvidence(id)}
+                  aria-label={`View source ${id}`}
+                  className="rounded border border-[#71837e] px-1.5 text-xs underline-offset-2 hover:underline">{id}</button>)}
               </div>
               {itemProblems.map(rule => <p key={rule.rule_id} className={failed ? 'text-[#8f2632]' : 'text-[#5c4300]'}>
                 <span className="font-semibold">{rule.rule_id}:</span> {rule.message ?? (rule.status === 'fail' ? 'Rule failed.' : 'Could not be verified.')}
