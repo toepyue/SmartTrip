@@ -74,3 +74,47 @@ def test_version_requires_login_and_ownership(database, tokyo_examples, monkeypa
         response = other.get(path)
         assert response.status_code == 404
         assert response.json()["error"]["code"] == "NOT_FOUND"
+
+
+def test_list_versions_newest_first(database, tokyo_examples, monkeypatch):
+    monkeypatch.setenv("SMARTTRIP_DEMO_CASE", "baseline")
+    with TestClient(main.app) as client:
+        _register(client, "VersionLister")
+        trip_id, first = _generate(client, tokyo_examples)
+
+        empty_trip = client.post(
+            "/api/v1/trips", json={"raw_goal": tokyo_examples["create_request"]["raw_goal"]},
+        ).raise_for_status().json()["trip_id"]
+        assert client.get(f"/api/v1/trips/{empty_trip}/versions").json()["versions"] == []
+
+        monkeypatch.setenv("SMARTTRIP_DEMO_CASE", "transfer_conflict")
+        root = f"/api/v1/trips/{trip_id}"
+        input_id = client.get(f"{root}/versions/{first}").json()["input_version_id"]
+        run = client.post(f"{root}/runs/generate", json={"input_version_id": input_id}).raise_for_status().json()
+        second = client.get(f"{root}/runs/{run['run_id']}").raise_for_status().json()["version_id"]
+
+        response = client.get(f"{root}/versions")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["trip_id"] == trip_id
+    assert body["current_accepted_version_id"] is None
+    assert [v["version_id"] for v in body["versions"]] == [second, first]
+    assert [v["version_num"] for v in body["versions"]] == [2, 1]
+    assert [v["validation_status"] for v in body["versions"]] == ["Invalid", "Valid against evidence"]
+    assert all(v["state"] == "Candidate" for v in body["versions"])
+    assert all(v["created_at"].endswith("Z") for v in body["versions"])
+
+
+def test_list_versions_requires_login_and_ownership(database, tokyo_examples, monkeypatch):
+    monkeypatch.setenv("SMARTTRIP_DEMO_CASE", "baseline")
+    with TestClient(main.app) as owner:
+        _register(owner, "ListOwner")
+        trip_id, _ = _generate(owner, tokyo_examples)
+    with TestClient(main.app) as anonymous:
+        assert anonymous.get(f"/api/v1/trips/{trip_id}/versions").status_code == 401
+    with TestClient(main.app) as other:
+        _register(other, "ListStranger")
+        response = other.get(f"/api/v1/trips/{trip_id}/versions")
+        assert response.status_code == 404
+        assert response.json()["error"]["code"] == "NOT_FOUND"

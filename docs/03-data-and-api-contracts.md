@@ -32,7 +32,7 @@
 | 王 → 孙 | `POST /api/v1/trips` 返回 201 和 `trip_id`，`POST /api/v1/trips/{trip_id}/inputs/confirm` 返回 200 和 `input_version_id`。所有行程请求携带用户登录 Cookie。 |
 | 王 → 唐 | `POST /api/v1/trips/{trip_id}/runs/generate` 只传 `{"input_version_id":"<上一步真实 ID>"}`，返回 202、`Queued` 和 `run_id`。用 `GET /api/v1/trips/{trip_id}/runs/{run_id}` 每秒轮询；运行中可 `POST` 同一路径下的 `/stop`。 |
 | 唐 ↔ 孙 | 唐用 `get_confirmed_input(db, user_id, trip_id, input_version_id)` 读输入，再用自己维护的适配器入口 `load_demo_options(origin, destination, start_date, end_date, timezone)` 读候选。唐在进程内调用三个计算函数，将 `{items, validation, evidence}` 交给孙的 `finish_candidate(db, user_id, trip_id, run_id, draft)`，一次保存并返回终态 Run。唐的 `GET /options` 使用同一批候选。 |
-| 王 → 孙的持久层 | 王实现 `GET /api/v1/trips/{trip_id}/versions/{version_id}`，内部调用 `get_version(db, user_id, trip_id, version_id)`。页面展示 `validation.budget`、`validation.schedule`、行程项和版本证据快照。 |
+| 王 → 孙的持久层 | 王实现 `GET /api/v1/trips/{trip_id}/versions/{version_id}`，内部调用 `get_version(db, user_id, trip_id, version_id)`。页面展示 `validation.budget`、`validation.schedule`、行程项和版本证据快照。另实现 `GET /api/v1/trips/{trip_id}/versions`，返回 `{trip_id, current_accepted_version_id, versions:[{version_id, version_num, state, validation_status, created_at}]}`，按 `version_num` 从新到旧，无版本时为空数组；从 My trips 打开行程与接受版本时的 `base_version_id` 依赖此接口。 |
 
 ### 三人如何用同一份 JSON
 
@@ -236,6 +236,7 @@ smarttrip/
 | `POST /api/v1/trips/{id}/runs/replan` | UC-07 | 基于 `base_version_id` 启动有界重规划 |
 | `GET /api/v1/trips/{id}/runs/{run_id}` | UC-12 | 轮询运行状态、调用计数、成本与进度 |
 | `POST /api/v1/trips/{id}/runs/{run_id}/stop` | UC-12 | 中止活跃运行（2 秒内停止调度新调用） |
+| `GET /api/v1/trips/{id}/versions` | UC-06 | 列出本行程版本（新到旧）与 `current_accepted_version_id` |
 | `GET /api/v1/trips/{id}/versions/{ver_id}` | UC-06 | 查看方案明细、证据溯源与校验报告 |
 | `POST /api/v1/trips/{id}/versions/{ver_id}/accept` | UC-08 | 原子化接受版本（携带 `base_version_id` 与 `Idempotency-Key`） |
 | `POST /api/v1/trips/{id}/versions/{ver_id}/reject` | UC-08 | 标记候选版本为已拒绝，保持当前已接受版本不变 |
