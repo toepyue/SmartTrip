@@ -54,6 +54,10 @@
 
 `POST /api/v1/trips/{trip_id}/runs/replan`（UC-07）请求体为 `{"base_version_id": "<基准版本 UUID>", "preferences": ["shorter commute"]}`，同样返回 `202` + `Queued` 快照并复用上述轮询/停止/409 语义。新候选版本的 `base_version_id` 指向基准版本（`GET /versions/{ver_id}` 会返回该字段），供 UI-03 并排对比；当前已接受版本不变，仅通过 UC-08 接受后切换。确定性路径目前只支持一个偏好变更：`"shorter commute"`（东京 demo 中由 H-07 通勤 45 分钟切换至 H-09 通勤 20 分钟，酒店 +150 / 市内交通 −100 / 净增 +50）。
 
+### 运行边界与可选 LLM（M4）
+
+RunEnvelope 由 `agent/orchestrator.py` 统一强制：外部/适配器调用 ≤ 12、模型调用 ≤ 4、修复 ≤ 2、硬超时 90 秒、单次运行成本 ≤ USD 0.10，任一超限抛 `RunEnvelopeExceeded` 并将运行标记为 `Needs attention`。默认编排器为 `LlmPlanner(client=None)`：未配置模型客户端或 `trip.model_consent=False` 时**自动走确定性规划器**，全程可演示。注入 `ModelClient`（如 `MockModelClient`）且授权时，编排器在发送前经 `services/privacy.py` 脱敏（剔除会议标题、精确地点、邮箱、证件/卡号），LLM 只返回一条非权威偏好建议，预算/时间/可行性仍由 Calculation API 判定；任何模型失败同样降级到确定性路径。
+
 ### 切换到真实联调
 
 唐在适配器入口支持可选环境变量 `SMARTTRIP_DEMO_CASE`。指定上述三个键之一时，读取 JSON 对应的 `options` 并采用 `clock_utc`；未设置时沿用项目默认夹具。给规划器的选项已经限定，三例可重复触发。切换场景只需在后端终端改值并重启。生成请求体保持相同，后端自己生成运行、报告、版本和快照。

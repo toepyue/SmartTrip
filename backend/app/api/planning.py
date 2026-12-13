@@ -23,7 +23,7 @@ from app.adapters.travel_adapter import load_demo_options
 from app.agent.orchestrator import AgentOrchestrator
 from app.agent.state import ConfirmedInput, DemoOptions, Run
 from app.api.deps import CurrentUser, DB
-from app.db.models import AgentRun, ItineraryVersion
+from app.db.models import AgentRun, ItineraryVersion, Trip
 from app.db.repository import (
     finish_candidate,
     get_confirmed_input,
@@ -220,6 +220,10 @@ def _execute_run(
         db.commit()
 
         confirmed = ConfirmedInput.model_validate(confirmed_data)
+        # NFR-A6：向 LLM 发送前校验 trip.model_consent。未配置模型客户端时
+        # orchestrator 走确定性降级，本标志不会产生任何外部调用。
+        trip = db.get(Trip, trip_id)
+        model_consent = bool(trip and trip.model_consent)
         orchestrator = AgentOrchestrator(load_options=load_demo_options)
         _orchestrators[run_id] = orchestrator
         try:
@@ -230,6 +234,7 @@ def _execute_run(
                 now=demo_clock(),
                 run_id=run_id,
                 preferences=preferences,
+                model_consent=model_consent,
             )
             run = db.get(AgentRun, run_id, populate_existing=True)
             if run is None or run.status == "Canceled":
