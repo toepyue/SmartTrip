@@ -74,6 +74,10 @@ def read_options(trip_id: str, db: DB, user: CurrentUser) -> DemoOptions:
     """返回与规划器相同的候选合集（同一份 MOCK 数据）。"""
     require_owned_trip(db, user.id, trip_id)
     confirmed = get_confirmed_input(db, user.id, trip_id, None)
+    return _options_for_input(confirmed)
+
+
+def _options_for_input(confirmed: dict) -> DemoOptions:
     try:
         return load_demo_options(
             confirmed["origin"],
@@ -86,6 +90,21 @@ def read_options(trip_id: str, db: DB, user: CurrentUser) -> DemoOptions:
         raise HTTPException(
             500, detail={"code": "ADAPTER_ERROR", "message": str(exc), "field": None}
         ) from exc
+
+
+def _planning_options(confirmed: dict) -> DemoOptions:
+    options = _options_for_input(confirmed)
+    if not options.transport:
+        raise HTTPException(422, detail={
+            "code": "NO_MATCHING_FLIGHTS",
+            "message": (
+                f"No demo flights match your trip dates ({confirmed['start_date']} to "
+                f"{confirmed['end_date']}, {confirmed['timezone']}) for {confirmed['destination']}. "
+                "Change the travel dates or destination and try again."
+            ),
+            "field": "start_date",
+        })
+    return options
 
 
 @router.post("/runs/generate", response_model=Run, status_code=202)
@@ -111,6 +130,7 @@ def generate_run(
             "field": None,
         })
 
+    options = _planning_options(confirmed)
     run = AgentRun(
         trip_id=trip_id,
         input_version_id=confirmed["input_version_id"],
@@ -121,7 +141,7 @@ def generate_run(
     db.commit()
 
     background_tasks.add_task(
-        _execute_run, db.get_bind(), run.id, user.id, trip_id, confirmed,
+        _execute_run, db.get_bind(), run.id, user.id, trip_id, confirmed, options,
     )
     return run_response(run, None)
 
@@ -158,6 +178,7 @@ def replan_run(
             "field": None,
         })
 
+    options = _planning_options(confirmed)
     run = AgentRun(
         trip_id=trip_id,
         input_version_id=confirmed["input_version_id"],
@@ -169,7 +190,7 @@ def replan_run(
     db.commit()
 
     background_tasks.add_task(
-        _execute_run, db.get_bind(), run.id, user.id, trip_id, confirmed,
+        _execute_run, db.get_bind(), run.id, user.id, trip_id, confirmed, options,
         request.preferences,
     )
     return run_response(run, None)
@@ -204,6 +225,7 @@ def _execute_run(
     user_id: str,
     trip_id: str,
     confirmed_data: dict,
+    options: DemoOptions,
     preferences: list[str] | None = None,
 ) -> None:
     """后台任务：执行一次有界规划并原子保存候选版本。
@@ -220,7 +242,7 @@ def _execute_run(
         db.commit()
 
         confirmed = ConfirmedInput.model_validate(confirmed_data)
-        orchestrator = AgentOrchestrator(load_options=load_demo_options)
+        orchestrator = AgentOrchestrator(load_options=lambda *_: options)
         _orchestrators[run_id] = orchestrator
         try:
             state, draft = orchestrator.run(

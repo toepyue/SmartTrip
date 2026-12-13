@@ -248,3 +248,20 @@ def test_stale_input_version_returns_409(database, tokyo_examples):
         )
         assert response.status_code == 409
         assert response.json()["error"]["code"] == "INPUT_VERSION_CONFLICT"
+
+def test_unmatched_dates_return_actionable_error_before_run(database, tokyo_examples):
+    inputs = dict(tokyo_examples["confirm_request"], start_date="2026-12-16",
+                  end_date="2026-12-18", fixed_events=[])
+    with TestClient(main.app) as client:
+        _register(client)
+        trip, input_id = _create_and_confirm(client, dict(tokyo_examples, confirm_request=inputs))
+        root = f"/api/v1/trips/{trip}"
+        assert client.get(f"{root}/options").raise_for_status().json()["transport"] == []
+        response = client.post(f"{root}/runs/generate", json={"input_version_id": input_id})
+        assert response.status_code == 422
+        error = response.json()["error"]
+        assert error["code"] == "NO_MATCHING_FLIGHTS"
+        assert "2026-12-16 to 2026-12-18" in error["message"]
+        assert client.get(f"{root}/versions").raise_for_status().json()["versions"] == []
+    with Session(database) as db:
+        assert db.query(AgentRun).filter_by(trip_id=trip).count() == 0

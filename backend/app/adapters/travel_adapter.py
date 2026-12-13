@@ -9,6 +9,9 @@
 """
 from __future__ import annotations
 
+from datetime import date
+from zoneinfo import ZoneInfo
+
 from app.adapters.base import (
     AdapterBase,
     demo_case,
@@ -16,6 +19,7 @@ from app.adapters.base import (
     envelope,
     example_options,
     load_fixture,
+    parse_utc,
 )
 from app.agent.state import BudgetDefaults, DemoOptions, Fx, Lodging, Route, Transport
 
@@ -55,7 +59,7 @@ def _options_from_fixture(clock) -> DemoOptions:
     return DemoOptions(
         transport=[
             _build(Transport, entry, "transport", clock)
-            for entry in fixture["transport"][:MAX_PER_CATEGORY]
+            for entry in fixture["transport"]
         ],
         lodging=[
             _build(Lodging, entry, "lodging", clock)
@@ -121,17 +125,26 @@ def load_demo_options(
 ) -> DemoOptions:
     """检索某目的地的候选（MVP 仅东京），五个入参均为字符串。"""
     fixture = load_fixture()
-    case = demo_case()
-    if case is not None and destination.casefold() == fixture["meta"]["destination"].casefold():
-        return _options_from_case(case)
-
-    clock = demo_clock()
     if destination.casefold() != fixture["meta"]["destination"].casefold():
         # 无候选时四个数组返回 []，budget_defaults 仍必返。
         return DemoOptions(
             budget_defaults=BudgetDefaults.model_validate(fixture["budget_defaults"])
         )
-    return _options_from_fixture(clock)
+    case = demo_case()
+    options = _options_from_case(case) if case else _options_from_fixture(demo_clock())
+    first, last = date.fromisoformat(start_date), date.fromisoformat(end_date)
+    zone = ZoneInfo(timezone)
+
+    def within_trip(flight: Transport) -> bool:
+        if flight.arrive_utc is None:
+            return False
+        return all(
+            first <= parse_utc(stamp).astimezone(zone).date() <= last
+            for stamp in (flight.depart_utc, flight.arrive_utc) if stamp is not None
+        )
+
+    options.transport = [flight for flight in options.transport if within_trip(flight)][:MAX_PER_CATEGORY]
+    return options
 
 
 __all__ = ["AdapterBase", "load_demo_options"]

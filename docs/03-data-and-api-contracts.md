@@ -34,6 +34,8 @@
 | 唐 ↔ 孙 | 唐用 `get_confirmed_input(db, user_id, trip_id, input_version_id)` 读输入，再用自己维护的适配器入口 `load_demo_options(origin, destination, start_date, end_date, timezone)` 读候选。唐在进程内调用三个计算函数，将 `{items, validation, evidence}` 交给孙的 `finish_candidate(db, user_id, trip_id, run_id, draft)`，一次保存并返回终态 Run。唐的 `GET /options` 使用同一批候选。 |
 | 王 → 孙的持久层 | 王实现 `GET /api/v1/trips/{trip_id}/versions/{version_id}`，内部调用 `get_version(db, user_id, trip_id, version_id)`。页面展示 `validation.budget`、`validation.schedule`、行程项和版本证据快照。另实现 `GET /api/v1/trips/{trip_id}/versions`，返回 `{trip_id, current_accepted_version_id, versions:[{version_id, version_num, state, validation_status, created_at}]}`，按 `version_num` 从新到旧，无版本时为空数组；从 My trips 打开行程与接受版本时的 `base_version_id` 依赖此接口。 |
 
+航班按行程时区的当地日期筛选，首尾日期均包含在内。必须有抵达时间，已知的起飞时间也须在区间内。无匹配时，候选接口返回空的 `transport` 数组；生成和重规划接口返回 HTTP 422（`NO_MATCHING_FLIGHTS`），并提示修改日期或目的地。此时不创建运行或版本。
+
 ### 三人如何用同一份 JSON
 
 顶层 `create_request`、`confirm_request` 和对应的 `*_response` 供录入页使用。`cases` 下每例都是自包含对象。孙维护东京原始数据和三例的基准值。唐用 `options`（DemoOptions）验证适配器输出，用 `validate_request` 测计算，王用 `queued_run → terminal_run → version_response` 模拟页面。选中某例后，所有人都取同一个键。真实 ID、版本号和调用计数以实际响应为准，样例的固定 ID 仅用于模拟。版本的 `validation.status` 与任务的 `status` 是两个字段。

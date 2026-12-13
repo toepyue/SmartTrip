@@ -58,7 +58,7 @@ def test_case_options_match_shared_sources(monkeypatch, tokyo_examples, case):
 
 def test_default_fixture_limits_each_category_and_keeps_required_routes(monkeypatch):
     options = _load(monkeypatch)
-    assert [item.source_id for item in options.transport] == ["T-12", "T-15", "T-99"]
+    assert [item.source_id for item in options.transport] == ["T-12", "T-99"]
     assert [item.source_id for item in options.lodging] == ["H-07", "H-09"]
     assert len(options.routes) == 3
     assert "R-09" in {route.source_id for route in options.routes}
@@ -105,3 +105,19 @@ def test_calendar_respects_consent_and_range():
     assert [slot["source_id"] for slot in read_calendar("2026-11-16", "2026-11-18", "Asia/Tokyo")] == ["CAL-01"]
     assert read_calendar("2026-11-16", "2026-11-18", "Asia/Tokyo", consented=False) == []
     assert read_calendar("2026-11-18", "2026-11-20", "Asia/Tokyo") == []
+
+@pytest.mark.parametrize("case", [None, "baseline", "transfer_conflict", "missing_fx"])
+def test_no_flights_outside_selected_dates(monkeypatch, case):
+    _load(monkeypatch, case)
+    options = load_demo_options("Shanghai", "Tokyo", "2026-12-16", "2026-12-18", "Asia/Tokyo")
+    assert options.transport == []
+
+
+def test_flight_dates_use_trip_timezone_and_include_endpoints(monkeypatch):
+    monkeypatch.delenv("SMARTTRIP_DEMO_CASE", raising=False)
+    def flight_ids(zone):
+        return [f.source_id for f in load_demo_options(
+            "Shanghai", "Tokyo", "2026-11-17", "2026-11-17", zone
+        ).transport]
+    assert flight_ids("Asia/Tokyo") == ["T-99"]
+    assert flight_ids("America/New_York") == []
