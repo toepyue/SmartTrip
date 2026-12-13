@@ -186,6 +186,7 @@ export interface Source {
 export interface Version {
   trip_id: string
   version_id: string
+  base_version_id: string | null
   input_version_id: string
   version_num: number
   state: 'Candidate' | 'Accepted' | 'Rejected' | 'Historical'
