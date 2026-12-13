@@ -8,7 +8,9 @@
 
 ## 实时航班行程
 
-登录后向 `POST /api/v1/flight-itineraries` 提交出发地 `origin`、目的地 `destination`、当地起飞日期 `start_date`、返程当地起飞日期 `end_date` 和可选的 `model_consent`（默认 false）。请求带 UUID 格式的 `Idempotency-Key`。成功返回 201 和 `trip_id`、`run_id`、`version_id`，继续使用原版本查看、接受和导出接口。实时证据标记为 `LIVE`，保留供应商查询 ID、航段、票价和观测时间。行程支出只含分别查询的两张单程票；未提供预算上限时 `headroom` 为 null。
+网页使用 `POST /api/v1/flight-itineraries/agent`。每轮携带账号会话、UUID 格式的 `Idempotency-Key`、`message`、设备 IANA 时区 `timezone` 和 `model_consent: true`。收到 `kind: clarification` 时显示 `question`，下轮回传 `context` 和 `last_question`。收到 `kind: planned` 时按 `trip_id`、`version_id` 打开行程。航线与日期明确后自动查两个单程，按直飞和人民币往返机票上限筛选。成功生成的一轮记录两次 DeepSeek 调用和两次航班查询；之前仅用于追问的轮次不计入生成记录。完成后的同键重试复用原结果。
+
+结构化客户端仍可向 `POST /api/v1/flight-itineraries` 提交出发地 `origin`、目的地 `destination`、当地起飞日期 `start_date`、返程当地起飞日期 `end_date` 和可选的 `model_consent`（默认 false）。请求带 UUID 格式的 `Idempotency-Key`。成功返回 201 和 `trip_id`、`run_id`、`version_id`，继续使用原版本查看、接受和导出接口。实时证据标记为 `LIVE`，保留供应商查询 ID、航段、票价和观测时间。行程支出只含分别查询的两张单程票；未提供预算上限时 `headroom` 为 null。
 
 查询无去程、无返程或时间无法衔接时返回 422；供应商不可用、无额度或未配置时返回 503；报价或模型结果无法核实时返回 502。失败时不写入候选版本。东京夹具的生成与重规划接口继续用于演示。
 

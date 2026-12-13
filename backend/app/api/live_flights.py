@@ -3,7 +3,7 @@ from datetime import date
 from hashlib import sha256
 from threading import Lock
 from time import monotonic
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID, NAMESPACE_URL, uuid5
 
 from fastapi import APIRouter, Header, HTTPException
@@ -12,6 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 from app.adapters.live_flights import ProviderError
+from app.agent.flight_intent import FlightDetails, understand
 from app.agent.live_planner import plan_flights
 from app.api.deps import CurrentUser, DB
 from app.db.models import AgentRun, ItineraryVersion, Trip, TripInputVersion
@@ -49,8 +50,31 @@ def _existing(db, trip_id, fingerprint):
 @router.post("", status_code=201)
 def create_flight_plan(body: FlightRequest, db: DB, user: CurrentUser,
                        key: Annotated[UUID, Header(alias="Idempotency-Key")]):
-    user_id = user.id
-    trip_id = str(uuid5(NAMESPACE_URL, f"smarttrip:flights:{user_id}:{key}"))
+    return _run(body, db, user.id, key)
+
+
+class AgentTurn(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
+    message: str = Field(min_length=1, max_length=1500)
+    context: FlightDetails = Field(default_factory=FlightDetails)
+    last_question: str = Field(default="", max_length=320)
+    timezone: str = Field(min_length=1, max_length=80)
+    model_consent: Literal[True]
+
+
+@router.post("/agent")
+def agent_turn(body: AgentTurn, db: DB, user: CurrentUser,
+               key: Annotated[UUID, Header(alias="Idempotency-Key")]):
+    result = _run(body, db, user.id, key)
+    if "question" in result:
+        return {"kind": "clarification", **result}
+    return {"kind": "planned", **result}
+
+
+def _run(body: FlightRequest | AgentTurn, db, user_id: str, key: UUID):
+    agent = isinstance(body, AgentTurn)
+    namespace = "flight-agent" if agent else "flights"
+    trip_id = str(uuid5(NAMESPACE_URL, f"smarttrip:{namespace}:{user_id}:{key}"))
     fingerprint = sha256(body.model_dump_json().encode()).hexdigest()
     existing = _existing(db, trip_id, fingerprint)
     if existing:
@@ -67,7 +91,20 @@ def create_flight_plan(body: FlightRequest, db: DB, user: CurrentUser,
         _recent.setdefault(user_id, []).append(now)
         _pending.add(user_id)
     try:
-        draft, zone = plan_flights(body.origin, body.destination, body.start_date, body.end_date, body.model_consent)
+        options = {}
+        if isinstance(body, AgentTurn):
+            details, question = understand(body.message, body.context, body.last_question, body.timezone)
+            if question:
+                return {"question": question, "context": details.model_dump(mode="json")}
+            options = details.model_dump(include={"preference", "nonstop_only", "fare_limit_cny"})
+            body = FlightRequest(**details.model_dump(exclude=set(options)), model_consent=True)
+        try:
+            draft, zone = plan_flights(body.origin, body.destination, body.start_date, body.end_date,
+                                       body.model_consent, **options)
+        except ProviderError as exc:
+            if agent and exc.status == 422:
+                return {"question": str(exc), "context": details.model_dump(mode="json")}
+            raise
         trip = Trip(id=trip_id, title=f"{body.origin} → {body.destination}", owner_user_id=user_id,
                     model_consent=body.model_consent)
         db.add(trip)
@@ -81,7 +118,7 @@ def create_flight_plan(body: FlightRequest, db: DB, user: CurrentUser,
         trip.current_input_version_id = input_row.id
         run = AgentRun(trip_id=trip_id, input_version_id=input_row.id, status="Running",
                        planner_mode="live_flights_ai" if body.model_consent else "live_flights",
-                       external_calls_count=2, model_calls_count=int(body.model_consent),
+                       external_calls_count=2, model_calls_count=int(body.model_consent) + int(agent),
                        tool_logs_json=[{"request_hash": fingerprint}])
         db.add(run)
         db.flush()

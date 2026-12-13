@@ -163,4 +163,4 @@ def search_fares(origins: tuple[str, ...], destinations: tuple[str, ...], day: d
             continue
     if rows and not offers:
         raise ProviderError("UNVERIFIED_FLIGHTS", "Flight results were returned, but their dates, airports or fares could not be verified.", 502)
-    return sorted((o for o in offers if o.departure > format_utc(observed)), key=lambda o: o.price)[:6]
+    return sorted((o for o in offers if o.departure > format_utc(observed)), key=lambda o: o.price)

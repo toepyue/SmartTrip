@@ -112,3 +112,59 @@ def test_model_cannot_invent_offer(client, travel, monkeypatch):
         "choices": [{"finish_reason": "stop", "message": {"content": '{"pair":38,"ideas":[]}'}}]})
     assert request_plan(client, {**travel, "model_consent": True}).json()["error"]["code"] == "INVALID_MODEL_PLAN"
     assert client.get("/api/v1/trips").json() == []
+
+
+def agent_turn(client, message, context=None, question="", key=None):
+    return client.post("/api/v1/flight-itineraries/agent", headers={"Idempotency-Key": key or str(uuid4())},
+                       json={"message": message, "timezone": "Asia/Shanghai", "context": context or {},
+                             "last_question": question, "model_consent": True})
+
+
+def test_agent_clarifies_then_plans_and_replays(client, travel, monkeypatch):
+    queries = stub_search(monkeypatch)
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "test-only")
+    prompts = []
+
+    def respond(req, provider):
+        assert provider == "DeepSeek"
+        payload = json.loads(json.loads(req.data)["messages"][1]["content"])
+        prompts.append(payload)
+        if "pairs" in payload:
+            answer = {"pair": 0, "ideas": []}
+        elif not payload["known"]["origin"]:
+            answer = {k: travel[k] for k in ("origin", "destination", "start_date")}
+        else:
+            assert payload["known"]["origin"] == travel["origin"]
+            assert payload["last_question"] == "你希望哪一天从目的地启程返回？"
+            answer = {"end_date": travel["end_date"], "preference": "lowest_fare"}
+        return {"choices": [{"finish_reason": "stop", "message": {"content": json.dumps(answer)}}]}
+
+    monkeypatch.setattr(llm_planner, "provider_json", respond)
+    first = agent_turn(client, "从上海去纽约，" + travel["start_date"] + "出发").raise_for_status().json()
+    assert first["kind"] == "clarification" and not queries
+    assert client.get("/api/v1/trips").json() == []
+    text = travel["end_date"] + "回来，便宜一点"
+    key = str(uuid4())
+    result = agent_turn(client, text, first["context"], first["question"], key).raise_for_status().json()
+    assert result["kind"] == "planned"
+    assert agent_turn(client, text, first["context"], first["question"], key).json() == result
+    assert len(prompts) == 3 and len(queries) == 2
+    run = client.get(f"/api/v1/trips/{result['trip_id']}/runs/{result['run_id']}").json()
+    assert run["model_calls_count"] == 2 and run["external_calls_count"] == 2
+    assert [q["outbound_date"][0] for q in queries] == [travel["start_date"], travel["end_date"]]
+
+
+def test_agent_no_matching_budget_preserves_details(client, travel, monkeypatch):
+    queries = stub_search(monkeypatch)
+    monkeypatch.setattr("app.agent.flight_intent.ask_deepseek",
+                        lambda *_: json.dumps({**travel, "fare_limit_cny": 1000, "nonstop_only": True}))
+    response = agent_turn(client, "上海到纽约，往返机票总共不超过一千元，只要直飞").raise_for_status().json()
+    assert response["kind"] == "clarification" and response["context"]["fare_limit_cny"] == 1000
+    assert "报价" in response["question"] and len(queries) == 2
+    assert client.get("/api/v1/trips").json() == []
+
+
+def test_agent_missing_model_reports_configuration(client, monkeypatch):
+    monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
+    response = agent_turn(client, "从上海去纽约")
+    assert response.status_code == 503 and response.json()["error"]["code"] == "MODEL_NOT_CONFIGURED"

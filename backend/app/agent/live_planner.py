@@ -1,6 +1,7 @@
 """Build a flight itinerary from two separately priced one-way searches."""
 from datetime import date, datetime, timedelta
 from hashlib import sha256
+from heapq import nsmallest
 from itertools import product
 import json
 from zoneinfo import ZoneInfo
@@ -39,7 +40,8 @@ def _flight_items(offer: Offer, code: str):
     return items
 
 
-def plan_flights(origin: str, destination: str, start: date, end: date, with_model: bool):
+def plan_flights(origin: str, destination: str, start: date, end: date, with_model: bool, *,
+                 preference: str = "balanced", nonstop_only: bool = False, fare_limit_cny: int | None = None):
     origins, destinations = resolve_airports(origin), resolve_airports(destination)
     if set(origins) & set(destinations):
         raise ProviderError("SAME_AIRPORT", "Choose different origin and destination airports.", 422)
@@ -52,11 +54,24 @@ def plan_flights(origin: str, destination: str, start: date, end: date, with_mod
     inbound = search_fares(destinations, origins, end)
     if not inbound:
         raise ProviderError("NO_RETURN_FLIGHTS", f"No return fares found for {end}. Try another date or airport.", 422)
-    pairs = [(a, b) for a, b in product(outbound, inbound) if a.arrival < b.departure]
-    if not pairs:
+    if min(o.arrival for o in outbound) >= max(o.departure for o in inbound):
         raise ProviderError("NO_COMPATIBLE_FLIGHTS", "No return flight departs after arrival. Try a longer stay.", 422)
-    pairs.sort(key=lambda pair: (pair[0].price + pair[1].price, sum(len(o.segments) for o in pair)))
-    pairs = pairs[:8]
+    candidates = ((a, b) for a, b in product(outbound, inbound)
+                  if a.arrival < b.departure
+                  and (not nonstop_only or len(a.segments) == len(b.segments) == 1)
+                  and (fare_limit_cny is None or a.price + b.price <= fare_limit_cny))
+
+    def rank(pair):
+        cost = pair[0].price + pair[1].price
+        legs = len(pair[0].segments) + len(pair[1].segments)
+        return (legs, cost) if preference == "fewest_stops" else (cost, legs)
+
+    pairs = nsmallest(8, candidates, key=rank)
+    if not pairs:
+        raise ProviderError("NO_MATCHING_FARES", "此次查询的往返报价中没有符合你所提条件的组合。可以调整日期、直飞要求或机票预算。", 422)
+    if preference != "balanced":
+        best = rank(pairs[0])[0]
+        pairs = [pair for pair in pairs if rank(pair)[0] == best]
     choice = None
     if with_model:
         summaries = [_pair_summary(i, a, b) for i, (a, b) in enumerate(pairs)]
