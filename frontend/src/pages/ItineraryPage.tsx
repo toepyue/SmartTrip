@@ -10,6 +10,7 @@ import Timeline from '../components/Timeline'
 import EvidenceDrawer from '../components/EvidenceDrawer'
 import VersionActions from '../components/VersionActions'
 import ExportLinks from '../components/ExportLinks'
+import { usePageTitle } from '../lib/usePageTitle'
 
 // version_id of each mock case (from tokyoCases.json)
 const MOCK_VERSION_IDS: Record<MockCase, string> = {
@@ -68,6 +69,8 @@ export default function ItineraryPage() {
     : version.version_id === acceptedId
       ? list?.versions.find(v => v.state === 'Candidate' && v.validation_status === 'Valid against evidence')
       : undefined
+
+  usePageTitle(version ? `Version ${version.version_num} · ${version.state}` : noVersions ? 'No itinerary yet' : error ? 'Itinerary' : null)
 
   return <section className="mx-auto grid max-w-6xl gap-4">
     {USE_MOCK && <div className="flex flex-wrap items-center gap-2">
