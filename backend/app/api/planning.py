@@ -2,11 +2,12 @@
 
 - GET  /api/v1/trips/{trip_id}/options                搜索候选选项（每类最多 3 个）
 - POST /api/v1/trips/{trip_id}/runs/generate          启动生成运行（202 Queued）
+- POST /api/v1/trips/{trip_id}/runs/replan            基于 base_version_id 启动重规划（UC-07）
 - GET  /api/v1/trips/{trip_id}/runs/{run_id}          轮询运行状态
 - POST /api/v1/trips/{trip_id}/runs/{run_id}/stop     中止运行
 
-重规划（UC-07，/runs/replan）在 M3 实现。所有路由复用账号归属校验；
-同一行程同时只允许一个 Queued/Running 运行，否则返回 409 RUN_ACTIVE。
+所有路由复用账号归属校验；同一行程同时只允许一个 Queued/Running 运行，
+否则返回 409 RUN_ACTIVE。
 """
 from __future__ import annotations
 
@@ -44,6 +45,12 @@ _orchestrators: dict[str, AgentOrchestrator] = {}
 class GenerateRun(BaseModel):
     model_config = ConfigDict(extra="forbid")
     input_version_id: str
+
+
+class ReplanRun(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    base_version_id: str
+    preferences: list[str] = []
 
 
 def _utcnow() -> datetime:
@@ -119,6 +126,55 @@ def generate_run(
     return run_response(run, None)
 
 
+@router.post("/runs/replan", response_model=Run, status_code=202)
+def replan_run(
+    trip_id: str,
+    request: ReplanRun,
+    background_tasks: BackgroundTasks,
+    db: DB,
+    user: CurrentUser,
+) -> dict:
+    """基于 ``base_version_id`` 启动有界重规划（UC-07）。
+
+    新候选版本会记录 ``base_version_id`` 供 UI-03 对比差异；当前已接受版本不变，
+    只有通过 UC-08 接受后才会切换。确定性路径支持的唯一偏好变更为 ``shorter commute``。
+    """
+    require_owned_trip(db, user.id, trip_id)
+    lock_owned_trip(db, user.id, trip_id)
+    base = db.scalar(select(ItineraryVersion).where(
+        ItineraryVersion.id == request.base_version_id,
+        ItineraryVersion.trip_id == trip_id,
+    ))
+    if base is None:
+        raise not_found("Version")
+    confirmed = get_confirmed_input(db, user.id, trip_id, None)
+    active = db.scalar(select(AgentRun).where(
+        AgentRun.trip_id == trip_id, AgentRun.status.in_(ACTIVE_STATUSES),
+    ))
+    if active is not None:
+        raise HTTPException(409, detail={
+            "code": "RUN_ACTIVE",
+            "message": "Another run is already active for this trip.",
+            "field": None,
+        })
+
+    run = AgentRun(
+        trip_id=trip_id,
+        input_version_id=confirmed["input_version_id"],
+        base_version_id=request.base_version_id,
+        status="Queued",
+        planner_mode="deterministic_demo",
+    )
+    db.add(run)
+    db.commit()
+
+    background_tasks.add_task(
+        _execute_run, db.get_bind(), run.id, user.id, trip_id, confirmed,
+        request.preferences,
+    )
+    return run_response(run, None)
+
+
 @router.get("/runs/{run_id}", response_model=Run)
 def read_run(trip_id: str, run_id: str, db: DB, user: CurrentUser) -> dict:
     require_owned_trip(db, user.id, trip_id)
@@ -148,6 +204,7 @@ def _execute_run(
     user_id: str,
     trip_id: str,
     confirmed_data: dict,
+    preferences: list[str] | None = None,
 ) -> None:
     """后台任务：执行一次有界规划并原子保存候选版本。
 
@@ -172,6 +229,7 @@ def _execute_run(
                 confirmed=confirmed,
                 now=demo_clock(),
                 run_id=run_id,
+                preferences=preferences,
             )
             run = db.get(AgentRun, run_id, populate_existing=True)
             if run is None or run.status == "Canceled":

@@ -119,6 +119,34 @@ def test_planner_selects_cheapest_transport_and_lodging() -> None:
     assert "T-12" in evidence_ids and "H-07" in evidence_ids
 
 
+def test_planner_finds_arrival_route_when_location_is_city_name() -> None:
+    # 用户只填城市名 "Tokyo" 时，仍应匹配机场→办公地点的路线 R-T99，不报 Missing route time。
+    confirmed = _confirmed_input().model_copy(
+        update={"fixed_events": [
+            FixedEvent(id="E-01", title="Meeting", start_utc="2026-11-17T01:00:00Z",
+                       end_utc="2026-11-17T02:00:00Z", tz="Asia/Tokyo",
+                       location="Tokyo", locked=True),
+        ]}
+    )
+    draft = DeterministicPlanner().plan(confirmed, _demo_options(), now=demo_now()).draft
+    assert draft.validation.status == "Valid against evidence"
+    assert draft.validation.budget.grand_total == "4800.00"
+    assert draft.items[0].evidence_ids == ["T-12", "R-T99"]
+
+
+def test_planner_prefers_shorter_commute_on_replan() -> None:
+    # UC-07：偏好“最短通勤”从 H-07（45 分钟）切换到 H-09（20 分钟），净增 +50。
+    draft = DeterministicPlanner().plan(
+        _confirmed_input(), _demo_options(), now=demo_now(), preferences=["shorter commute"],
+    ).draft
+    assert draft.validation.status == "Valid against evidence"
+    assert draft.validation.budget.category_totals["lodging"] == "1950.00"
+    assert draft.validation.budget.category_totals["local"] == "200.00"
+    assert draft.validation.budget.grand_total == "4850.00"
+    assert draft.validation.budget.headroom == "150.00"
+    assert {s.source_id for s in draft.evidence} >= {"H-09", "R-08"}
+
+
 def test_orchestrator_completes_with_envelope_counts() -> None:
     orch = AgentOrchestrator(
         planner=DeterministicPlanner(),

@@ -122,7 +122,7 @@ def load_demo_options(
     """检索某目的地的候选（MVP 仅东京），五个入参均为字符串。"""
     fixture = load_fixture()
     case = demo_case()
-    if case is not None:
+    if case is not None and destination.casefold() == fixture["meta"]["destination"].casefold():
         return _options_from_case(case)
 
     clock = demo_clock()

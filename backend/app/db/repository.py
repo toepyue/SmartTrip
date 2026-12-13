@@ -191,7 +191,8 @@ def get_version(db: Session, user_id: str, trip_id: str, version_id: str) -> dic
     }
     return {
         "trip_id": trip_id, "version_id": version.id, "input_version_id": version.input_version_id,
-        "version_num": version.version_num, "state": version.state,
-        "validation": version.validation_report_json, "items": version.items_json,
+        "base_version_id": version.base_version_id, "version_num": version.version_num,
+        "state": version.state, "validation": version.validation_report_json,
+        "items": version.items_json,
         "evidence": [snapshots[snapshot_id] for snapshot_id in snapshot_ids],
     }
