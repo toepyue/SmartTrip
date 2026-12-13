@@ -3,6 +3,8 @@ import { Link, Route, Routes, useNavigate } from 'react-router-dom'
 import { api, ApiError, type Account } from './api/client'
 import AccountPage from './pages/AccountPage'
 import TripsListPage from './pages/TripsListPage'
+import LiveFlightPage from './pages/LiveFlightPage'
+import { USE_MOCK } from './api/trips'
 import TripInputPage from './pages/TripInputPage'
 import ItineraryPage from './pages/ItineraryPage'
 import RevisionComparePage from './pages/RevisionComparePage'
@@ -76,7 +78,8 @@ export default function App() {
     <main className="trip-content">
       <Routes>
         <Route path="/" element={<TripsListPage />} />
-        <Route path="/trips/new" element={<TripInputPage />} />
+        <Route path="/trips/new" element={USE_MOCK ? <TripInputPage /> : <LiveFlightPage />} />
+        <Route path="/trips/demo" element={<TripInputPage />} />
         <Route path="/trips/:id" element={<ItineraryPage />} />
         <Route path="/trips/:id/compare" element={<RevisionComparePage />} />
         <Route path="/trips/:id/simulate" element={<SimulationPage />} />

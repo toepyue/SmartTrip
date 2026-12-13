@@ -18,7 +18,7 @@ from app.calculation.schemas import ValidateItineraryResponse
 # ---- 运行状态 ----
 
 RunStatus = Literal["Queued", "Running", "Completed", "Needs attention", "Failed", "Canceled"]
-PlannerMode = Literal["deterministic_demo", "llm_react"]
+PlannerMode = Literal["deterministic_demo", "llm_react", "live_flights", "live_flights_ai"]
 
 
 class Run(BaseModel):

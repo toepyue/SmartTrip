@@ -1,0 +1,114 @@
+import json
+from datetime import date, timedelta
+from urllib.parse import parse_qs, urlsplit
+from uuid import uuid4
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app import main
+from app.adapters import live_flights as supplier
+from app.agent import llm_planner
+
+
+def flight(start, origin="PVG", destination="JFK", number="XX200", price=3800):
+    returning = origin == "JFK"
+    return {"price": price, "flights": [{
+        "departure_airport": {"id": origin, "time": f"{start} 12:00"},
+        "arrival_airport": {"id": destination, "time": f"{start + timedelta(days=returning)} 16:00"},
+        "flight_number": number, "airline": "Contract test airline",
+    }]}
+
+
+@pytest.fixture
+def client(database):
+    with TestClient(main.app) as conn:
+        conn.post("/api/v1/auth/register", json={"username": "FlightTest", "password": "flight-test-password"}).raise_for_status()
+        yield conn
+
+
+@pytest.fixture
+def travel():
+    start = date.today() + timedelta(days=35)
+    return {"origin": "上海", "destination": "Newyork", "start_date": str(start), "end_date": str(start + timedelta(days=4))}
+
+
+def request_plan(client, body, key=None):
+    return client.post("/api/v1/flight-itineraries", json=body, headers={"Idempotency-Key": key or str(uuid4())})
+
+
+def stub_search(monkeypatch, results=None):
+    calls = []
+    monkeypatch.setenv("SERPAPI_API_KEY", "test-only")
+    def reply(req, _provider):
+        q = parse_qs(urlsplit(req.full_url).query)
+        calls.append(q)
+        day = date.fromisoformat(q["outbound_date"][0])
+        origin, dest = ("PVG", "JFK") if "PVG" in q["departure_id"][0] else ("JFK", "PVG")
+        rows = [flight(day, origin, dest)] if results is None else results
+        return {"search_metadata": {"id": "test-search", "status": "Success"}, "best_flights": rows}
+    monkeypatch.setattr(supplier, "provider_json", reply)
+    return calls
+
+
+def test_live_search_consent_replay_and_version(client, travel, monkeypatch):
+    calls = stub_search(monkeypatch)
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "test-only")
+    prompts = []
+    def answer(req, _provider):
+        data = json.loads(req.data)
+        prompts.append(data["messages"][-1]["content"])
+        day = json.loads(prompts[-1])["pairs"][0]["free_days"][0]
+        return {"choices": [{"finish_reason": "stop", "message": {"content": json.dumps({
+            "pair": 0, "ideas": [{"day": day, "activity": "Visit a park"}]})}}]}
+    monkeypatch.setattr(llm_planner, "provider_json", answer)
+    key = str(uuid4())
+    body = {**travel, "model_consent": True}
+    first = request_plan(client, body, key).raise_for_status().json()
+    assert request_plan(client, body, key).json() == first
+    assert len(prompts) == 1 and len(calls) == 2 and all(q["type"] == ["2"] for q in calls)
+    assert calls[0]["outbound_date"] == [travel["start_date"]] and calls[1]["outbound_date"] == [travel["end_date"]]
+    assert all("FlightTest" not in p and "test-only" not in p for p in prompts)
+    root = "/api/v1/trips/" + first["trip_id"]
+    path = root + "/versions/" + first["version_id"]
+    version = client.get(path).raise_for_status().json()
+    assert [s["mode"] for s in version["evidence"]] == ["LIVE", "LIVE"]
+    assert version["validation"]["budget"]["grand_total"] == "7600.00"
+    assert version["items"][0]["tz"] == "Asia/Shanghai" and version["items"][1]["tz"] == "America/New_York"
+    assert version["validation"]["day_ideas"][0]["activity"] == "Visit a park"
+    assert client.get(root + "/runs/" + first["run_id"]).json()["model_calls_count"] == 1
+    assert client.post(path + "/accept", json={"base_version_id": None}, headers={"Idempotency-Key": str(uuid4())}).status_code == 200
+    exported = client.get(path + "/export?format=html").text
+    assert "Google Flights" in exported and "Demo data only" not in exported
+    assert client.get(root + "/options").status_code == 409
+
+
+def test_no_consent_skips_model(client, travel, monkeypatch):
+    stub_search(monkeypatch)
+    monkeypatch.setattr(llm_planner, "provider_json", lambda *_: pytest.fail("LLM called without consent"))
+    result = request_plan(client, travel).raise_for_status().json()
+    run = client.get(f"/api/v1/trips/{result['trip_id']}/runs/{result['run_id']}").json()
+    assert run["model_calls_count"] == 0
+
+
+def test_no_flights_is_distinct_from_missing_key(client, travel, monkeypatch):
+    monkeypatch.delenv("SERPAPI_API_KEY", raising=False)
+    assert request_plan(client, travel).json()["error"]["code"] == "FLIGHTS_NOT_CONFIGURED"
+    stub_search(monkeypatch, results=[])
+    response = request_plan(client, travel)
+    assert response.status_code == 422 and response.json()["error"]["code"] == "NO_OUTBOUND_FLIGHTS"
+    assert client.get("/api/v1/trips").json() == []
+
+
+def test_unverifiable_supplier_result(client, travel, monkeypatch):
+    stub_search(monkeypatch, results=[flight(date.fromisoformat(travel["start_date"]), destination="HND")])
+    assert request_plan(client, travel).json()["error"]["code"] == "UNVERIFIED_FLIGHTS"
+
+
+def test_model_cannot_invent_offer(client, travel, monkeypatch):
+    stub_search(monkeypatch)
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "test-only")
+    monkeypatch.setattr(llm_planner, "provider_json", lambda *_: {
+        "choices": [{"finish_reason": "stop", "message": {"content": '{"pair":38,"ideas":[]}'}}]})
+    assert request_plan(client, {**travel, "model_consent": True}).json()["error"]["code"] == "INVALID_MODEL_PLAN"
+    assert client.get("/api/v1/trips").json() == []

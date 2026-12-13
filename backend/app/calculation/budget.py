@@ -54,10 +54,10 @@ def calculate_budget(request: CalculateBudgetRequest) -> CalculateBudgetResponse
         return _error("UNKNOWN_FX")
 
     try:
-        confirmed_budget = Decimal(request.confirmed_budget)
+        confirmed_budget = Decimal(request.confirmed_budget) if request.confirmed_budget is not None else None
     except InvalidOperation:
         return _error("INVALID_INPUT")
-    if not confirmed_budget.is_finite():
+    if confirmed_budget is not None and not confirmed_budget.is_finite():
         return _error("INVALID_INPUT")
 
     line_totals: list[LineTotal] = []
@@ -94,12 +94,12 @@ def calculate_budget(request: CalculateBudgetRequest) -> CalculateBudgetResponse
         )
         grand_total += amount
 
-    headroom = confirmed_budget - grand_total
+    headroom = confirmed_budget - grand_total if confirmed_budget is not None else None
     category_totals = {
         cat: _format_money(total, decimals) for cat, total in category_sums.items()
     }
 
-    if grand_total > confirmed_budget:
+    if confirmed_budget is not None and grand_total > confirmed_budget:
         return CalculateBudgetResponse(
             status="fail",
             error_code="OVER_BUDGET",
@@ -107,7 +107,7 @@ def calculate_budget(request: CalculateBudgetRequest) -> CalculateBudgetResponse
             line_totals=line_totals,
             category_totals=category_totals,
             grand_total=_format_money(grand_total, decimals),
-            headroom=_format_money(headroom, decimals),
+            headroom=_format_money(headroom, decimals) if headroom is not None else None,
         )
 
     return CalculateBudgetResponse(
@@ -117,5 +117,5 @@ def calculate_budget(request: CalculateBudgetRequest) -> CalculateBudgetResponse
         line_totals=line_totals,
         category_totals=category_totals,
         grand_total=_format_money(grand_total, decimals),
-        headroom=_format_money(headroom, decimals),
+        headroom=_format_money(headroom, decimals) if headroom is not None else None,
     )

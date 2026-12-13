@@ -24,7 +24,7 @@ export interface FxRate {
 
 export interface CalculateBudgetRequest {
   base_currency: string
-  confirmed_budget: string
+  confirmed_budget: string | null
   lines: BudgetLine[]
   fx_rates: Record<string, FxRate>
 }
@@ -75,6 +75,8 @@ export interface ValidateItineraryResponse {
   status: OverallStatus
   reasons: string[]
   assumptions: string[]
+  ai_assisted?: boolean
+  day_ideas?: { day: string; activity: string }[]
   input_hash: string
   budget: CalculateBudgetResponse | null
   schedule: CheckScheduleResponse | null

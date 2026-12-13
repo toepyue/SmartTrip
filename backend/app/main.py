@@ -10,7 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException
 
-from app.api import auth, calculation, planning, simulation, trips, versions
+from app.api import auth, calculation, live_flights, planning, simulation, trips, versions
 from app.config import settings
 from app.db.database import engine, initialize_database
 
@@ -61,6 +61,7 @@ def health() -> dict[str, str]:
 
 
 app.include_router(auth.router)
+app.include_router(live_flights.router)
 app.include_router(trips.router)
 
 # 计算路由由 P1 实现并挂载，供计算契约与前端联调使用。

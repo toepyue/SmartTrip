@@ -68,7 +68,7 @@ export default function EvidenceDrawer({ sourceId, source, tz, onClose }: {
             </div>)}
           </dl>
         </section>
-        <p className="text-sm text-[#4e615b]">Times shown in {tz}. Demo data only — no real booking is possible.</p>
+        <p className="text-sm text-[#4e615b]">Times shown in {tz}. {source.mode === 'LIVE' ? 'Live fare at the observation time. Nothing has been booked.' : 'Demo data only — no real booking is possible.'}</p>
       </>}
     </div>}
   </dialog>

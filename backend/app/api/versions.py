@@ -8,7 +8,7 @@
 """
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Header, Query, Response
@@ -51,6 +51,9 @@ def accept(
     trip_id: str, version_id: str, body: AcceptRequest, db: DB, user: CurrentUser, now: Clock,
     idempotency_key: Annotated[str, Header(alias="Idempotency-Key", min_length=1, max_length=128)],
 ) -> dict[str, Any]:
+    version = get_version(db, user.id, trip_id, version_id)
+    if any(source["mode"] == "LIVE" for source in version["evidence"]):
+        now = datetime.now(timezone.utc)
     return accept_version(db, user.id, trip_id, version_id, body.base_version_id, idempotency_key, now)
 
 
@@ -66,6 +69,8 @@ def export(
 ) -> Response:
     trip = require_owned_trip(db, user.id, trip_id)
     version = get_version(db, user.id, trip_id, version_id)
+    if any(source["mode"] == "LIVE" for source in version["evidence"]):
+        now = datetime.now(timezone.utc)
     filename = f"smarttrip-trip-v{version['version_num']}.{fmt}"
     if fmt == "ics":
         body, media = render_ics(version, trip.title, now), "text/calendar; charset=utf-8"

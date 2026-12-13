@@ -21,6 +21,7 @@ export default function Timeline({ items, ruleResults, onOpenEvidence }: {
     days.set(day, [...(days.get(day) ?? []), item])
   }
 
+  const multipleZones = new Set(items.map(item => item.tz)).size > 1
   if (items.length === 0) {
     return <section className="rounded-xl border border-[#cddad5] bg-white p-5">
       <h2 className="text-lg font-bold">Timeline</h2>
@@ -47,7 +48,7 @@ export default function Timeline({ items, ruleResults, onOpenEvidence }: {
             </span>
             <div className="grid gap-1">
               <div className="flex flex-wrap items-center gap-2">
-                <span>{item.title}</span>
+                <span>{item.title}{multipleZones ? ' · ' + item.tz : ''}</span>
                 {item.locked && <span className="rounded bg-[#e3ece9] px-2 py-0.5 text-xs font-bold">LOCKED</span>}
                 {item.evidence_ids.map(id => <button key={id} type="button" onClick={() => onOpenEvidence(id)}
                   aria-label={`View source ${id}`}
@@ -61,6 +62,6 @@ export default function Timeline({ items, ruleResults, onOpenEvidence }: {
         })}
       </ol>
     </div>)}
-    <p className="mt-4 text-sm text-[#4e615b]">Times shown in local time ({sorted[0].tz}).</p>
+    <p className="mt-4 text-sm text-[#4e615b]">{multipleZones ? 'Times shown in each airport’s local time.' : 'Times shown in local time (' + sorted[0].tz + ').'}</p>
   </section>
 }

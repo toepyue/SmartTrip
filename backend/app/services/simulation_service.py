@@ -4,7 +4,7 @@
 """
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any
 
 from sqlalchemy import select
@@ -65,6 +65,8 @@ def create_simulation(
     ))
     if option is None or option.category not in ACTIONS:
         raise api_error(422, "INVALID_OPTION", "Choose a hotel or flight from this plan.", "option_source_id")
+    if option.mode == "LIVE":
+        now = datetime.now(timezone.utc)
     if parse_utc(option.expires_at) <= now:
         raise api_error(422, "EVIDENCE_EXPIRED", f"Evidence expired: {option.source_id}. Plan again to refresh it.")
 

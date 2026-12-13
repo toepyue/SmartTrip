@@ -45,12 +45,12 @@ export default function BudgetSummary({ budget }: { budget: CalculateBudgetRespo
           <th scope="row" className="pt-3 text-left font-semibold">Total</th>
           <td className="pt-3 text-right font-semibold tabular-nums">{formatAmount(budget.grand_total, currency)}</td>
         </tr>
-        <tr className={overBudget ? 'text-[#8f2632]' : ''}>
+        {budget.headroom !== null && <tr className={overBudget ? 'text-[#8f2632]' : ''}>
           <th scope="row" className="py-1 text-left font-semibold">{overBudget ? 'Over budget by' : 'Remaining budget'}</th>
           <td className="py-1 text-right font-semibold tabular-nums">
             {formatAmount(overBudget ? budget.headroom!.slice(1) : budget.headroom, currency)}
           </td>
-        </tr>
+        </tr>}
       </tfoot>
     </table>
   </section>

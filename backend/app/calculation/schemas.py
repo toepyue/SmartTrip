@@ -51,7 +51,7 @@ class FxRate(BaseModel):
 
 class CalculateBudgetRequest(BaseModel):
     base_currency: str
-    confirmed_budget: str  # 确认预算（基础币种，十进制字符串）
+    confirmed_budget: str | None  # 确认预算（基础币种，十进制字符串）
     lines: list[BudgetLine]
     fx_rates: dict[str, FxRate]  # key 为币种代码，须含 base_currency
 

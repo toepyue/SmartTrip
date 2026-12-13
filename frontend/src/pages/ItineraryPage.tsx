@@ -94,6 +94,11 @@ export default function ItineraryPage() {
 
     {version && <>
       <h1>Version {version.version_num} · {version.state}</h1>
+      {version.validation.ai_assisted !== undefined && <p>Live flight quotes from Google Flights via SerpApi · {version.validation.ai_assisted ? 'Selected with DeepSeek' : 'Lowest combined fare'}</p>}
+      {(version.validation.day_ideas?.length ?? 0) > 0 && <section className="rounded-xl border border-[#cddad5] bg-white p-5">
+        <h2 className="font-bold">Suggested activities · DeepSeek</h2>
+        <ul>{version.validation.day_ideas?.map(idea => <li key={idea.day}>{idea.day} · {idea.activity}</li>)}</ul>
+      </section>}
       <ValidationBanner status={version.validation.status}
         reasons={version.validation.reasons} />
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(18rem,1fr)]">
@@ -108,7 +113,7 @@ export default function ItineraryPage() {
             ? 'Compare with your accepted plan'
             : `Compare with newer candidate (version ${compareTarget.version_num})`,
         }}
-        simulateTo={version.state === 'Accepted' ? `/trips/${version.trip_id}/simulate?version=${version.version_id}` : undefined}
+        simulateTo={version.state === 'Accepted' && version.validation.ai_assisted === undefined ? `/trips/${version.trip_id}/simulate?version=${version.version_id}` : undefined}
         onChanged={updated => {
           setVersion(updated)
           listVersions(id ?? '').then(setList).catch(() => {})

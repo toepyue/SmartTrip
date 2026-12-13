@@ -74,10 +74,15 @@ def read_options(trip_id: str, db: DB, user: CurrentUser) -> DemoOptions:
     """返回与规划器相同的候选合集（同一份 MOCK 数据）。"""
     require_owned_trip(db, user.id, trip_id)
     confirmed = get_confirmed_input(db, user.id, trip_id, None)
-    return _options_for_input(confirmed)
+    return _options_for_input(confirmed, db)
 
 
-def _options_for_input(confirmed: dict) -> DemoOptions:
+def _options_for_input(confirmed: dict, db: Session) -> DemoOptions:
+    live_run = db.scalar(select(AgentRun.id).where(AgentRun.trip_id == confirmed["trip_id"],
+                         AgentRun.planner_mode.in_(("live_flights", "live_flights_ai"))).limit(1))
+    if live_run:
+        raise HTTPException(409, detail={"code": "LIVE_SEARCH_REQUIRED", "field": None,
+                            "message": "Start a new live flight search to refresh this itinerary."})
     try:
         return load_demo_options(
             confirmed["origin"],
@@ -92,8 +97,8 @@ def _options_for_input(confirmed: dict) -> DemoOptions:
         ) from exc
 
 
-def _planning_options(confirmed: dict) -> DemoOptions:
-    options = _options_for_input(confirmed)
+def _planning_options(confirmed: dict, db: Session) -> DemoOptions:
+    options = _options_for_input(confirmed, db)
     if not options.transport:
         raise HTTPException(422, detail={
             "code": "NO_MATCHING_FLIGHTS",
@@ -130,7 +135,7 @@ def generate_run(
             "field": None,
         })
 
-    options = _planning_options(confirmed)
+    options = _planning_options(confirmed, db)
     run = AgentRun(
         trip_id=trip_id,
         input_version_id=confirmed["input_version_id"],
@@ -178,7 +183,7 @@ def replan_run(
             "field": None,
         })
 
-    options = _planning_options(confirmed)
+    options = _planning_options(confirmed, db)
     run = AgentRun(
         trip_id=trip_id,
         input_version_id=confirmed["input_version_id"],

@@ -37,10 +37,14 @@ def render_html(version: dict[str, Any], trip_title: str) -> str:
     items = sorted(version["items"], key=lambda i: i["start_utc"])
     tz = items[0]["tz"] if items else "UTC"
 
+    live = any(s["mode"] == "LIVE" for s in version["evidence"])
+    notice = "LIVE · Google Flights via SerpApi. Fares are quotes. Nothing has been booked." if live else "MOCK · Demo data only — nothing has been booked or charged."
     days: dict[str, list[str]] = {}
     for item in items:
         start, end = _local(item["start_utc"], item["tz"]), _local(item["end_utc"], item["tz"])
         when = start.strftime("%H:%M") if item["start_utc"] == item["end_utc"] else f"{start:%H:%M}–{end:%H:%M}"
+        if live:
+            when += " " + escape(item["tz"])
         badge = ' <span class="badge">LOCKED</span>' if item["locked"] else ""
         sources = "".join(f' <span class="tag">{escape(s)}</span>' for s in item.get("evidence_ids", []))
         days.setdefault(f"{start:%a, %d %b %Y}", []).append(
@@ -56,11 +60,13 @@ def render_html(version: dict[str, Any], trip_title: str) -> str:
         )
         budget_html = (
             f"<table>{rows}<tr class='total'><th>Total</th><td>{_money(budget['grand_total'], currency)}</td></tr>"
-            f"<tr><th>Remaining budget</th><td>{_money(budget['headroom'], currency)}</td></tr></table>"
+            + (f"<tr><th>Remaining budget</th><td>{_money(budget['headroom'], currency)}</td></tr>" if budget["headroom"] is not None else "")
+            + "</table>"
         )
     else:
         budget_html = "<p><strong>Budget unavailable: missing exchange rate.</strong></p>"
 
+    ideas = "".join(f"<li>{escape(idea['day'])} · {escape(idea['activity'])}</li>" for idea in validation.get("day_ideas", []))
     reasons = "".join(f"<li>{escape(r)}</li>" for r in validation.get("reasons", []))
     assumptions = " ".join(escape(a) for a in validation.get("assumptions", []))
     evidence = "".join(
@@ -88,16 +94,17 @@ def render_html(version: dict[str, Any], trip_title: str) -> str:
     </style>
     </head>
     <body>
-    <p><span class="mock">MOCK</span> Demo data only — nothing has been booked or charged.</p>
+    <p>{notice}</p>
     <h1>{title}</h1>
     <p>Version {version['version_num']} · {escape(version['state'])}</p>
     <div class="status"><strong>{escape(validation['status'])}</strong>{f'<ul>{reasons}</ul>' if reasons else ''}</div>
     <h2>Timeline</h2>
     {timeline}
-    <p><small>Times shown in local time ({escape(tz)}).</small></p>
+    <p><small>{('Times shown in each airport’s local time.' if live else 'Times shown in local time (' + escape(tz) + ').')}</small></p>
     <h2>Budget</h2>
     {budget_html}
     {f'<p><small>Assumptions: {assumptions}</small></p>' if assumptions else ''}
+    {f'<h2>Suggested activities · DeepSeek</h2><ul>{ideas}</ul>' if ideas else ''}
     <h2>Sources</h2>
     <table><tr><th>Source</th><th>Type</th><th>Mode</th><th>Observed</th><th>Expires</th></tr>{evidence}</table>
     <p><small>Exported by SmartTrip. Version ID {escape(version['version_id'])}.</small></p>
@@ -164,12 +171,13 @@ def render_ics(version: dict[str, Any], trip_title: str, now: datetime) -> str:
             return f"{name};TZID={tz}:{_local(utc_text, tz):%Y%m%dT%H%M%S}"
         return f"{name}:{parse_utc(utc_text):%Y%m%dT%H%M%SZ}"
 
+    mode = "LIVE" if any(s["mode"] == "LIVE" for s in version["evidence"]) else "MOCK"
     for item in items:
         summary = item["title"] + (" [LOCKED]" if item["locked"] else "")
         description = "\n".join([
             f"Plan status: {version['validation']['status']} (version {version['version_num']}, {version['state']})",
-            f"Sources: {', '.join(item['evidence_ids'])} (MOCK)" if item.get("evidence_ids") else "Source: your confirmed trip input",
-            "Demo data only. Nothing has been booked.",
+            f"Sources: {', '.join(item['evidence_ids'])} ({mode})" if item.get("evidence_ids") else "Source: your confirmed trip input",
+            "Live fare quote. Nothing has been booked." if mode == "LIVE" else "Demo data only. Nothing has been booked.",
         ])
         lines += ["BEGIN:VEVENT", f"UID:{version['version_id']}-{item['item_id']}@smarttrip.local",
                   f"DTSTAMP:{stamp}", when("DTSTART", item["start_utc"], item["tz"])]
