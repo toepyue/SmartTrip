@@ -1,7 +1,7 @@
-import { useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { useEffect, useRef, useState } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
 import { ApiError } from '../api/client'
-import { acceptVersion, rejectVersion } from '../api/runs'
+import { acceptVersion, rejectVersion, replanShorterCommute, waitForRun } from '../api/runs'
 import type { Version } from '../types/smarttrip'
 
 const MESSAGES: Record<string, string> = {
@@ -16,9 +16,33 @@ export default function VersionActions({ version, currentAcceptedId, onChanged, 
   version: Version; currentAcceptedId: string | null; onChanged: (version: Version) => void
   compareTo?: { to: string; label: string }; simulateTo?: string
 }) {
-  const [busy, setBusy] = useState<'accept' | 'reject' | null>(null)
+  const [busy, setBusy] = useState<'accept' | 'reject' | 'replan' | null>(null)
   const [error, setError] = useState('')
   const keyRef = useRef<string | null>(null)
+
+  const navigate = useNavigate()
+  const pendingReplan = useRef<AbortController | null>(null)
+  useEffect(() => () => pendingReplan.current?.abort(), [version.trip_id, version.version_id])
+
+  async function shorterCommute() {
+    if (pendingReplan.current) return
+    const controller = new AbortController()
+    pendingReplan.current = controller
+    setBusy('replan')
+    setError('')
+    try {
+      const run = await replanShorterCommute(version)
+      const result = await waitForRun(version.trip_id, run, () => {}, controller.signal)
+      if (controller.signal.aborted) return
+      if (!result.version_id) throw new Error(result.failure_reason || 'No candidate was generated. Please try again.')
+      navigate(`/trips/${version.trip_id}/compare?candidate=${encodeURIComponent(result.version_id)}`)
+    } catch (e) {
+      if (!controller.signal.aborted) setError(e instanceof Error ? e.message : 'Could not generate a new version.')
+    } finally {
+      pendingReplan.current = null
+      if (!controller.signal.aborted) setBusy(null)
+    }
+  }
 
   const isCandidate = version.state === 'Candidate'
   const isValid = version.validation.status === 'Valid against evidence'
@@ -71,6 +95,10 @@ export default function VersionActions({ version, currentAcceptedId, onChanged, 
     </>}
 
     {(compareTo || simulateTo) && <div className="flex flex-wrap items-center gap-3">
+      {version.state === 'Accepted' && <button type="button" onClick={shorterCommute}
+        disabled={busy !== null} className={`${nextStep} disabled:opacity-60`}>
+        {busy === 'replan' ? 'Finding a shorter commute…' : '缩短通勤 · Shorter commute'}
+      </button>}
       {compareTo && <Link to={compareTo.to} className={nextStep}>{compareTo.label}</Link>}
       {simulateTo && <>
         <Link to={simulateTo} className={nextStep}>Simulate booking</Link>

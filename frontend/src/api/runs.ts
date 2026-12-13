@@ -17,6 +17,8 @@ const fixtures = cases as unknown as Record<MockCase, { queued_run: Run; termina
 const mockVersions: Version[] = [...Object.values(fixtures).map(c => c.version_response), revision as unknown as Version]
 const root = (tripId: string) => `/api/v1/trips/${encodeURIComponent(tripId)}`
 const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
+const mockBaseVersion = new Map<string, Version>()
+const mockRevisions = new Map<string, Version[]>()
 const mockPolls = new Map<string, number>()
 const mockCanceled = new Set<string>()
 const mockStates = new Map<string, Version['state']>()
@@ -30,9 +32,36 @@ export async function startRun(tripId: string, inputVersionId: string, mockCase:
   }
   await wait(300)
   const run = { ...fixtures[mockCase].queued_run, trip_id: tripId, input_version_id: inputVersionId }
+  mockBaseVersion.set(tripId, fixtures[mockCase].version_response)
   mockPolls.set(run.run_id, 0)
   mockCanceled.delete(run.run_id)
   return run
+}
+
+export async function replanShorterCommute(base: Version): Promise<Run> {
+  if (!USE_MOCK) {
+    return api(`${root(base.trip_id)}/runs/replan`, {
+      method: 'POST',
+      body: JSON.stringify({ base_version_id: base.version_id, preferences: ['shorter commute'] }),
+    })
+  }
+
+  await wait(300)
+  const previous = mockRevisions.get(base.trip_id) ?? []
+  const candidate: Version = {
+    ...(revision as unknown as Version),
+    trip_id: base.trip_id,
+    input_version_id: base.input_version_id,
+    base_version_id: base.version_id,
+    version_id: crypto.randomUUID(),
+    version_num: Math.max(base.version_num, ...previous.map(v => v.version_num)) + 1,
+    state: 'Candidate',
+  }
+  mockRevisions.set(base.trip_id, [...previous, candidate])
+  return {
+    ...fixtures.baseline.terminal_run, trip_id: base.trip_id, input_version_id: base.input_version_id,
+    run_id: crypto.randomUUID(), version_id: candidate.version_id,
+  }
 }
 
 export async function getRun(tripId: string, runId: string): Promise<Run> {
@@ -62,7 +91,8 @@ export async function stopRun(tripId: string, runId: string): Promise<Run> {
 export async function getVersion(tripId: string, versionId: string): Promise<Version> {
   if (!USE_MOCK) return api(`${root(tripId)}/versions/${encodeURIComponent(versionId)}`)
   await wait(300)
-  const found = mockVersions.find(v => v.version_id === versionId)
+  const found = (mockRevisions.get(tripId) ?? []).find(v => v.version_id === versionId)
+    ?? mockVersions.find(v => v.version_id === versionId)
   if (!found) throw new ApiError(404, 'Version not found.', 'NOT_FOUND')
   return mockVersion(found, tripId)
 }
@@ -86,7 +116,8 @@ export async function waitForRun(tripId: string, run: Run, onUpdate: (run: Run) 
 export async function listVersions(tripId: string): Promise<VersionList> {
   if (!USE_MOCK) return api(`${root(tripId)}/versions`)
   await wait(300)
-  const versions = [...mockVersions]
+  const base = mockBaseVersion.get(tripId)
+  const versions = [...(mockRevisions.get(tripId) ?? []), ...(base ? [base] : mockVersions)]
     .sort((a, b) => b.version_num - a.version_num)
     .map(v => ({
       version_id: v.version_id, version_num: v.version_num, state: mockStates.get(v.version_id) ?? v.state,

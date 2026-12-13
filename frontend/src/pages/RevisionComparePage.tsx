@@ -67,7 +67,12 @@ export default function RevisionComparePage() {
         if (!currentId) { if (!ignore) setNotice('Accept a plan first. A new candidate is compared against your accepted plan.'); return }
         if (!candidateId) { if (!ignore) setNotice('There is no candidate version to compare yet.'); return }
         const [current, candidate] = await Promise.all([getVersion(tripId, currentId), getVersion(tripId, candidateId)])
-        if (!ignore) setPair({ current, candidate })
+        if (ignore) return
+        if (candidate.base_version_id && candidate.base_version_id !== currentId) {
+          setNotice('Your accepted plan has changed. Open it to request a new comparison.')
+          return
+        }
+        setPair({ current, candidate })
       })
       .catch(e => { if (!ignore) setError(e.message) })
     return () => { ignore = true }
