@@ -150,7 +150,8 @@ def test_at06_version_snapshot_and_retry(trip, database, tokyo_examples, scenari
         original = get_version(db, user_id, trip_id, version_id)
         assert original == {
             **first_draft, "trip_id": trip_id, "version_id": version_id,
-            "input_version_id": confirmed["input_version_id"], "version_num": 1, "state": "Candidate",
+            "input_version_id": confirmed["input_version_id"], "base_version_id": None,
+            "version_num": 1, "state": "Candidate",
         }
         second = AgentRun(trip_id=trip_id, input_version_id=confirmed["input_version_id"], status="Running")
         db.add(second)

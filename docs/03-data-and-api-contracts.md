@@ -50,7 +50,9 @@
 
 `GET /api/v1/trips/{trip_id}/options` 要求输入已确认（否则 `409 INPUT_NOT_CONFIRMED`），返回与规划器相同的 `DemoOptions`；`SMARTTRIP_DEMO_CASE` 同时作用于该接口与生成运行。
 
-`POST /api/v1/trips/{trip_id}/runs/generate` 请求仅含 `input_version_id`，成功返回 `202` 和 `Queued` 快照，后台只调度一次。`GET /runs/{run_id}` 用于轮询；`POST /runs/{run_id}/stop` 将活跃运行转为 `Canceled`，终态重复停止返回原状态。同一行程存在 `Queued`/`Running` 运行时返回 `409 RUN_ACTIVE`；输入已被替换返回 `409 INPUT_VERSION_CONFLICT`；跨账号统一 `404 NOT_FOUND`。baseline 终态为 `Completed`，外部调用计数 1、模型调用 0；后两例为 `Needs attention`，仍保存可审阅的候选版本。重规划 `/runs/replan`（UC-07）在 M3 实现。
+`POST /api/v1/trips/{trip_id}/runs/generate` 请求仅含 `input_version_id`，成功返回 `202` 和 `Queued` 快照，后台只调度一次。`GET /runs/{run_id}` 用于轮询；`POST /runs/{run_id}/stop` 将活跃运行转为 `Canceled`，终态重复停止返回原状态。同一行程存在 `Queued`/`Running` 运行时返回 `409 RUN_ACTIVE`；输入已被替换返回 `409 INPUT_VERSION_CONFLICT`；跨账号统一 `404 NOT_FOUND`。baseline 终态为 `Completed`，外部调用计数 1、模型调用 0；后两例为 `Needs attention`，仍保存可审阅的候选版本。
+
+`POST /api/v1/trips/{trip_id}/runs/replan`（UC-07）请求体为 `{"base_version_id": "<基准版本 UUID>", "preferences": ["shorter commute"]}`，同样返回 `202` + `Queued` 快照并复用上述轮询/停止/409 语义。新候选版本的 `base_version_id` 指向基准版本（`GET /versions/{ver_id}` 会返回该字段），供 UI-03 并排对比；当前已接受版本不变，仅通过 UC-08 接受后切换。确定性路径目前只支持一个偏好变更：`"shorter commute"`（东京 demo 中由 H-07 通勤 45 分钟切换至 H-09 通勤 20 分钟，酒店 +150 / 市内交通 −100 / 净增 +50）。
 
 ### 切换到真实联调
 

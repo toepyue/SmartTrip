@@ -113,6 +113,50 @@ def test_default_fixture_generate_completes_without_case_switch(
     ]
 
 
+def test_replan_switches_to_shorter_commute_and_links_base(database, tokyo_examples):
+    with TestClient(main.app) as client:
+        user_id = _register(client, "ReplanOwner")
+        trip_id, input_id = _create_and_confirm(client, tokyo_examples)
+        root = f"/api/v1/trips/{trip_id}"
+
+        base_run = client.post(
+            f"{root}/runs/generate", json={"input_version_id": input_id},
+        ).raise_for_status().json()
+        base = client.get(f"{root}/runs/{base_run['run_id']}").raise_for_status().json()
+        base_version_id = base["version_id"]
+
+        replanned = client.post(
+            f"{root}/runs/replan",
+            json={"base_version_id": base_version_id, "preferences": ["shorter commute"]},
+        ).raise_for_status().json()
+        assert replanned["status"] == "Queued"
+        run = client.get(f"{root}/runs/{replanned['run_id']}").raise_for_status().json()
+        assert run["status"] == "Completed"
+        assert run["version_id"] is not None and run["version_id"] != base_version_id
+
+    with Session(database) as db:
+        new_version = get_version(db, user_id, trip_id, run["version_id"])
+    assert new_version["base_version_id"] == base_version_id
+    assert new_version["validation"]["budget"]["grand_total"] == "4850.00"
+    assert new_version["validation"]["budget"]["headroom"] == "150.00"
+    assert [source["source_id"] for source in new_version["evidence"]] == [
+        "T-12", "H-09", "R-08", "R-T99", "FX-BASE",
+    ]
+
+
+def test_replan_requires_existing_base_version(database, tokyo_examples):
+    with TestClient(main.app) as client:
+        _register(client, "ReplanMissingBase")
+        trip_id, input_id = _create_and_confirm(client, tokyo_examples)
+        root = f"/api/v1/trips/{trip_id}"
+        response = client.post(
+            f"{root}/runs/replan",
+            json={"base_version_id": "00000000-0000-4000-8000-0000000000ff"},
+        )
+        assert response.status_code == 404
+        assert response.json()["error"]["code"] == "NOT_FOUND"
+
+
 def test_options_requires_confirmed_input_and_hides_raw_payload(database, tokyo_examples, monkeypatch):
     monkeypatch.setenv("SMARTTRIP_DEMO_CASE", "baseline")
     with TestClient(main.app) as client:

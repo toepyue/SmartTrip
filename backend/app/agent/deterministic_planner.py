@@ -48,6 +48,8 @@ LOCAL_TRANSPORT_FALLBACK_EVIDENCE_ID = "R-09"
 ASSUMPTIONS = ["Meals and contingency are estimates."]
 ARRIVAL_ITEM_ID = "arrival"
 ARRIVAL_LOCATION = "Airport"
+# UC-07 确定性重规划唯一支持的用户偏好变更：优先最短通勤（东京 demo 由 H-07 换到 H-09）。
+SHORTER_COMMUTE_PREFERENCE = "shorter commute"
 
 _META_FIELDS = {"source_id", "observed_at", "expires_at", "mode"}
 
@@ -82,9 +84,11 @@ class DeterministicPlanner:
         confirmed: ConfirmedInput,
         options: DemoOptions,
         now: datetime | None = None,
+        preferences: list[str] | None = None,
     ) -> PlanOutcome:
+        prefs = confirmed.preferences if preferences is None else preferences
         transport = self._pick_transport(options.transport)
-        lodging = self._pick_lodging(options.lodging)
+        lodging = self._pick_lodging(options.lodging, prefs)
         if transport is None or lodging is None:
             raise ValueError("Not enough candidates to assemble an itinerary.")
 
@@ -115,10 +119,13 @@ class DeterministicPlanner:
         return min(with_arrival or priced, key=lambda t: _decimal(t.price))
 
     @staticmethod
-    def _pick_lodging(lodgings: list[Lodging]) -> Lodging | None:
+    def _pick_lodging(lodgings: list[Lodging], preferences: list[str] | None = None) -> Lodging | None:
         priced = [l for l in lodgings if _decimal(l.total) is not None]
         if not priced:
             return None
+        # UC-07：用户偏好“最短通勤”时改用最近酒店（东京 demo：H-09 通勤 20 分钟）。
+        if any(SHORTER_COMMUTE_PREFERENCE.casefold() in p.casefold() for p in (preferences or [])):
+            return min(priced, key=lambda l: l.commute_to_office_min)
         return min(priced, key=lambda l: _decimal(l.total))
 
     # ---- 组装 ----
@@ -284,10 +291,14 @@ class DeterministicPlanner:
     def _arrival_route(routes: list[Route], confirmed: ConfirmedInput) -> Route | None:
         first_event = min(confirmed.fixed_events, key=lambda fe: fe.start_utc, default=None)
         office = first_event.location if first_event is not None else None
+        # 优先精确匹配会议地点；用户常只填城市名（如 "Tokyo"），退化为“机场→办公地点”路线。
         for r in routes:
             if r.from_.casefold() != ARRIVAL_LOCATION.casefold():
                 continue
-            if office is None or r.to.casefold() == office.casefold():
+            if office is not None and r.to.casefold() == office.casefold():
+                return r
+        for r in routes:
+            if r.from_.casefold() == ARRIVAL_LOCATION.casefold() and "office" in r.to.casefold():
                 return r
         return None
 

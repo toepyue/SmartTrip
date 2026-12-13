@@ -66,6 +66,17 @@ def test_default_fixture_limits_each_category_and_keeps_required_routes(monkeypa
     assert [item.source_id for item in options.fx_rates] == ["FX-BASE", "FX-01"]
 
 
+def test_demo_case_ignored_for_non_tokyo_destination(monkeypatch):
+    # UC-03：演示场景只针对东京，目的地不匹配时不得泄漏东京证据。
+    monkeypatch.setenv("SMARTTRIP_DEMO_CASE", "baseline")
+    options = load_demo_options("Jakarta", "Jakarta", "2026-11-16", "2026-11-18", "Asia/Jakarta")
+    assert options.transport == []
+    assert options.lodging == []
+    assert options.routes == []
+    assert options.fx_rates == []
+    assert options.budget_defaults.meals["amount"] == "600.00"
+
+
 def test_ttl_matches_br05(monkeypatch):
     options = _load(monkeypatch, "baseline")
     assert all(_lifetime(item) == settings.ttl_transport_minutes for item in options.transport)

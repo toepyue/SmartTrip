@@ -41,6 +41,7 @@ class AgentOrchestrator:
         confirmed: ConfirmedInput,
         now: datetime | None = None,
         run_id: str | None = None,
+        preferences: list[str] | None = None,
     ) -> tuple[Run, Draft | None]:
         run_id = run_id or str(uuid.uuid4())
         run = Run(
@@ -51,7 +52,9 @@ class AgentOrchestrator:
         )
         try:
             options = self._load(run_id, run, confirmed)
-            outcome: PlanOutcome = self.planner.plan(confirmed, options, now=now)
+            outcome: PlanOutcome = self.planner.plan(
+                confirmed, options, now=now, preferences=preferences,
+            )
             run.external_calls_count += 1
             run.repair_attempts = outcome.repair_attempts
 
