@@ -65,6 +65,53 @@ def test_at01_draft_confirm_and_reconfirm(trip, database, tokyo_examples):
         assert error.value.detail["code"] == "INPUT_VERSION_CONFLICT"
 
 
+def test_rename_trip_survives_confirmation(trip, tokyo_examples):
+    client, _, created = trip
+    trip_id = created["trip_id"]
+    path = f"/api/v1/trips/{trip_id}"
+    confirm = tokyo_examples["confirm_request"]
+    expected = {"id": trip_id, "title": "东京出差"}
+    response = client.patch(path, json={"title": "  东京出差  "})
+    assert response.status_code == 200 and response.json() == expected
+    client.post(f"{path}/inputs/confirm", json=confirm).raise_for_status()
+    assert client.get(path).json() == expected
+    previous = client.get(f"{path}/inputs/current").raise_for_status().json()
+    expected["title"] = "旅" * 80
+    client.patch(path, json={"title": expected["title"]}).raise_for_status()
+    assert client.get(f"{path}/inputs/current").json() == previous
+    client.post(f"{path}/inputs/confirm", json=confirm).raise_for_status()
+    assert client.get("/api/v1/trips").json() == [expected]
+    assert client.get(path).json() == expected
+
+
+def test_default_title_follows_confirmed_destination(trip, tokyo_examples):
+    client, _, created = trip
+    path = f"/api/v1/trips/{created['trip_id']}"
+    confirm = {**tokyo_examples["confirm_request"], "destination": "Osaka"}
+    client.post(f"{path}/inputs/confirm", json=confirm).raise_for_status()
+    assert client.get(path).json()["title"] == "Osaka"
+
+
+def test_rename_trip_validation_and_ownership(trip):
+    client, _, created = trip
+    path = f"/api/v1/trips/{created['trip_id']}"
+    original = client.get(path).json()
+    for body in ({}, {"title": "  "}, {"title": "a" * 81}, {"title": None},
+                 {"title": 123}, {"title": "test", "destination": "Osaka"}):
+        response = client.patch(path, json=body)
+        assert response.status_code == 400 and response.json()["error"]["code"] == "INVALID_INPUT"
+    assert client.get(path).json() == original
+    body = {"title": "test"}
+    assert client.patch("/api/v1/trips/missing", json=body).status_code == 404
+    with TestClient(main.app) as other:
+        assert other.patch(path, json=body).status_code == 401
+        other.post("/api/v1/auth/register", json={
+            "username": "OtherTraveller", "password": "travel-test-only",
+        }).raise_for_status()
+        assert other.patch(path, json=body).status_code == 404
+    assert client.get(path).json() == original
+
+
 def test_at01_draft_overrides_and_ambiguous_destination(trip):
     client, _, _ = trip
     response = client.post("/api/v1/trips", json={
@@ -85,6 +132,22 @@ def test_at01_draft_overrides_and_ambiguous_destination(trip):
     assert structured.status_code == 201
     assert structured.json()["draft"]["destination"] == "Tokyo"
     assert client.post("/api/v1/trips", json={"raw_goal": " "}).status_code == 400
+
+
+@pytest.mark.parametrize(
+    "amount, expected_budget",
+    [("5000", "5000.00"), ("5,000.50", "5000.50"), ("50,00", None)],
+)
+def test_at01_budget_extraction_before_comma(trip, amount, expected_budget):
+    client, _, _ = trip
+    response = client.post("/api/v1/trips", json={
+        "raw_goal": f"Three days in Tokyo for business from Shanghai, CNY {amount}, "
+        "2026-11-16 to 2026-11-18",
+    }).raise_for_status().json()
+    draft = response["draft"]
+    assert draft["budget_amount"] == expected_budget
+    assert draft["currency"] == ("CNY" if expected_budget is not None else None)
+    assert (draft["start_date"], draft["end_date"]) == ("2026-11-16", "2026-11-18")
 
 
 def test_at02_calendar_revocation_and_at11_cascade(trip, database, tokyo_examples):
@@ -221,4 +284,4 @@ def test_database_upgrade_keeps_existing_rows(database):
     initialize_database(database)
     assert len(inspect(database).get_table_names()) == 9
     with database.connect() as connection:
-        assert connection.exec_driver_sql("SELECT title, raw_goal FROM trips").one() == ("Existing trip", None)
+        assert connection.exec_driver_sql("SELECT title, raw_goal, title_is_custom FROM trips").one() == ("Existing trip", None, 0)

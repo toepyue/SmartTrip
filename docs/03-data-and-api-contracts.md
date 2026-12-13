@@ -19,6 +19,24 @@
 
 浏览器随请求发送 HttpOnly Cookie（路径 `/api`、SameSite=Lax，HTTPS 下启用 Secure）。会话有效七天。服务端从 Cookie 得到用户 ID，持久层按 `owner_user_id` 过滤。所有行程读写、版本、运行、导出都应复用此检查。现已实现 `GET /api/v1/trips`（个人行程数组）与 `GET /api/v1/trips/{trip_id}`（单条），每项含 `id`、`title`。缺有效会话返回 401，其他账号的行程与不存在的行程均返回 404。
 
+**行程改名（My trips，P2 → 前端）**
+
+登录后调用 `PATCH /api/v1/trips/{trip_id}`，路径用列表项的 `id`。请求体只接受 `{"title":"东京出差 · 11月"}`。去掉首尾空白后须为 1–80 个字符，允许重名。成功返回 200 和更新后的 `{"id":"<原行程 ID>","title":"东京出差 · 11月"}`。改名不创建输入或方案版本，不改变目的地。未改名时标题随确认的目的地更新，手动改名后再次确认保留自定义标题。
+
+前端可在 `frontend/src/api/trips.ts` 复用已有的 `api`，从 `../types/smarttrip` 导入 `RenameTripRequest` 和 `TripSummary` 类型。
+
+```ts
+export function renameTrip(tripId: string, body: RenameTripRequest): Promise<TripSummary> {
+  return api<TripSummary>(`/api/v1/trips/${encodeURIComponent(tripId)}`, {
+    method: 'PATCH', body: JSON.stringify(body),
+  })
+}
+```
+
+在 `TripsListPage.tsx` 的行程链接旁加独立的重命名按钮。保存时调用 `await renameTrip(trip.id, { title })`，成功后重新请求列表以保持按标题排序。400 `INVALID_INPUT` 提示检查标题，401 `AUTH_REQUIRED` 重新登录，404 `NOT_FOUND` 刷新列表。失败时保留原名。
+
+联调时使用真实后端（`VITE_USE_MOCK=false`）。同账号创建两条 Tokyo，只改其中一条，刷新页面并重新确认输入，检查只有目标行程保留新标题。空白标题应返回 400，换账号改同一 ID 应返回 404，退出后应返回 401。
+
 行程录入页使用 `GET /api/v1/trips/{trip_id}/inputs/current` 恢复当前已确认的表单，响应包含确认请求的全部字段及 `trip_id`、`input_version_id`、`version_num`、`status`。尚未确认时返回 `409 INPUT_NOT_CONFIRMED`。
 
 `POST /api/v1/trips/{trip_id}/consent` 接受布尔字段 `calendar_consent` 和 `model_consent`，至少提供一个，省略的授权维持原值。响应含行程 ID、两项授权和 `busy_slots`。当前预览仅返回已确认东京行程日期内的 MOCK 忙碌块，撤销后返回空数组，手动录入的固定日程仍可查看。`DELETE /api/v1/trips/{trip_id}?confirm=true` 确认删除行程及关联记录，成功返回 204。未确认删除时返回 `400 INVALID_INPUT`。
@@ -146,6 +164,7 @@ smarttrip/
 
 1. **`trips`（行程主表）**
    * `id` (UUID, PK)、`owner_user_id` (FK → users.id, 索引)、`title` (TEXT)
+   * `title_is_custom` (BOOL, 默认 False)，手动改名后为 True，旧库启动时自动补列
    * `raw_goal` (TEXT, 可空)，用于保留创建时的目标，结构化输入在确认时另存版本
    * `current_input_version_id` (UUID, 可空)
    * `current_accepted_version_id` (UUID, 可空)
@@ -230,6 +249,7 @@ smarttrip/
 | 方法与路径 | 对应用例 | 功能说明 |
 | :--- | :--- | :--- |
 | `POST /api/v1/trips` | UC-01 | 创建行程并将自然语言目标解析为待确认结构化字段 |
+| `PATCH /api/v1/trips/{id}` | UC-11 | 修改本人行程标题，返回更新后的 id 和 title |
 | `POST /api/v1/trips/{id}/inputs/confirm` | UC-01 | 确认并保存新的输入版本 |
 | `POST /api/v1/trips/{id}/consent` | UC-02 / UC-11 | 更新日历/模型授权状态并预览导入的忙碌时段 |
 | `GET /api/v1/trips` / `DELETE /api/v1/trips/{id}` | UC-11 | 列出当前会话拥有的行程 / 级联删除行程与关联数据 |

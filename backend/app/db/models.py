@@ -34,6 +34,7 @@ class Trip(Base):
     id: Mapped[str] = mapped_column(primary_key=True, default=lambda: str(uuid4()))
     owner_user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
     title: Mapped[str]
+    title_is_custom: Mapped[bool] = mapped_column(default=False, server_default="0")
     raw_goal: Mapped[str | None]
     current_input_version_id: Mapped[str | None]
     current_accepted_version_id: Mapped[str | None]

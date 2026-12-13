@@ -4,7 +4,7 @@ from typing import Annotated
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, Response
-from pydantic import BaseModel, ConfigDict, StrictBool
+from pydantic import BaseModel, ConfigDict, StrictBool, StringConstraints
 from sqlalchemy import select
 
 from app.api.deps import CurrentUser, DB, owned_trip
@@ -30,6 +30,11 @@ class TripSummary(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: str
     title: str
+
+
+class RenameTrip(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
 
 
 class ConsentUpdate(BaseModel):
@@ -60,6 +65,16 @@ def list_trips(db: DB, user: CurrentUser):
 @router.get("/{trip_id}", response_model=TripSummary)
 def read_trip(trip: Annotated[Trip, Depends(owned_trip)]):
     return trip
+
+
+@router.patch("/{trip_id}", response_model=TripSummary)
+def rename_trip(trip_id: str, data: RenameTrip, db: DB, user: CurrentUser):
+    trip = lock_owned_trip(db, user.id, trip_id)
+    trip.title = data.title
+    trip.title_is_custom = True
+    result = TripSummary.model_validate(trip)
+    db.commit()
+    return result
 
 
 @router.post("/{trip_id}/inputs/confirm", response_model=ConfirmedTrip)

@@ -109,6 +109,15 @@ export interface TripDraft {
   preferences: string[]
 }
 
+export interface TripSummary {
+  id: string
+  title: string
+}
+
+export interface RenameTripRequest {
+  title: string
+}
+
 export interface CreateTripRequest {
   raw_goal?: string | null
   draft?: Partial<TripDraft>

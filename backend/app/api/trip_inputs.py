@@ -140,7 +140,7 @@ def _extract_demo_fields(goal: str) -> dict:
     if re.search(rf"\bfrom\s+{origin}\b|\b{origin}\s+(?:to\b|→)", goal, re.IGNORECASE):
         fields["origin"] = demo["origin"]
     amounts = re.findall(
-        r"\b(CNY|JPY)\s*([0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)(\.[0-9]+)?(?![0-9,])",
+        r"\b(CNY|JPY)\s*([0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)(\.[0-9]+)?(?![0-9]|,[0-9])",
         goal, re.IGNORECASE,
     )
     if len(amounts) == 1:
