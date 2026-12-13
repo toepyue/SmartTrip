@@ -11,7 +11,7 @@ export interface BudgetLine {
   item_id: string
   category: string
   quantity: number
-  unit_price: string
+  unit_price: string | null // 显式 null = 缺价，返回 unknown / MISSING_PRICE
   currency: string
   evidence_id: string
 }
@@ -56,6 +56,13 @@ export interface CheckScheduleRequest {
   routes: { from_item_id: string; to_item_id: string; duration_min: number; evidence_id: string }[]
   buffer_min?: number
   required_overnight_dates?: string[]
+  lodging_stays?: LodgingStay[]
+}
+
+export interface LodgingStay {
+  stay_id: string // 来源 ID + '@' + 当地日期，如 "H-07@2026-11-16"
+  date: string
+  evidence_id: string
 }
 
 export interface CheckScheduleResponse {
@@ -69,4 +76,150 @@ export interface ValidateItineraryResponse {
   reasons: string[]
   assumptions: string[]
   input_hash: string
+  budget: CalculateBudgetResponse | null
+  schedule: CheckScheduleResponse | null
+}
+
+// docs/09 中称为 Report，与上面是同一个对象
+export type Report = ValidateItineraryResponse
+
+// ---- 行程录入（UI-01），对齐 孙琮贺 backend/app/api/trip_inputs.py 与 docs/09 “行程创建与输入确认” ----
+
+export type Currency = 'CNY' | 'JPY'
+
+export interface FixedEvent {
+  id: string
+  title: string
+  start_utc: string // ISO 8601 UTC，如 "2026-11-17T01:00:00Z"
+  end_utc: string
+  tz: string // IANA 时区，如 "Asia/Tokyo"
+  location?: string | null
+  locked: true
+}
+
+export interface TripDraft {
+  origin: string | null
+  destination: string | null
+  start_date: string | null // YYYY-MM-DD，当地日期
+  end_date: string | null
+  timezone: string | null
+  budget_amount: string | null // 十进制字符串，如 "5000.00"
+  currency: Currency | null
+  fixed_events: FixedEvent[]
+  preferences: string[]
+}
+
+export interface CreateTripRequest {
+  raw_goal?: string | null
+  draft?: Partial<TripDraft>
+}
+
+export interface CreateTripResponse {
+  trip_id: string
+  draft: TripDraft
+  missing_fields: string[]
+}
+
+export interface ConfirmTripRequest {
+  origin: string
+  destination: string
+  start_date: string
+  end_date: string
+  timezone: string
+  budget_amount: string
+  currency: Currency
+  preferences: string[]
+  fixed_events: FixedEvent[]
+}
+
+export interface ConfirmTripResponse {
+  trip_id: string
+  input_version_id: string
+  version_num: number
+  status: 'confirmed'
+}
+
+export interface ConsentRequest {
+  calendar_consent?: boolean
+  model_consent?: boolean
+}
+
+// ---- 规划运行与版本（UI-02），对齐 docs/09 “启动、轮询与前端调用” 与 “综合校验与候选版本数据” ----
+
+export type RunStatus = 'Queued' | 'Running' | 'Completed' | 'Needs attention' | 'Failed' | 'Canceled'
+
+export interface Run {
+  run_id: string
+  trip_id: string
+  input_version_id: string
+  status: RunStatus
+  planner_mode: string // 首轮固定为 'deterministic_demo'
+  version_id: string | null
+  external_calls_count: number
+  model_calls_count: number
+  repair_attempts: number
+  estimated_cost_usd: string
+  failure_reason: string | null
+}
+
+export type EvidenceCategory = 'transport' | 'lodging' | 'route' | 'weather' | 'fx' | 'calendar'
+
+export interface VersionItem {
+  item_id: string
+  title: string
+  start_utc: string
+  end_utc: string
+  tz: string
+  locked: boolean
+  evidence_ids: string[]
+}
+
+export interface Source {
+  source_id: string
+  category: EvidenceCategory
+  mode: 'MOCK' | string
+  observed_at: string
+  expires_at: string
+  payload: Record<string, unknown>
+}
+
+export interface Version {
+  trip_id: string
+  version_id: string
+  input_version_id: string
+  version_num: number
+  state: 'Candidate' | 'Accepted' | 'Rejected' | 'Historical'
+  validation: Report
+  items: VersionItem[]
+  evidence: Source[]
+}
+
+export interface VersionSummary {
+  version_id: string
+  version_num: number
+  state: Version['state']
+  validation_status: OverallStatus | 'Pending'
+  created_at: string
+}
+
+export interface VersionList {
+  trip_id: string
+  current_accepted_version_id: string | null
+  versions: VersionSummary[]
+}
+
+export interface SimulationReceipt {
+  receipt_id: string
+  trip_id: string
+  version_id: string
+  version_num: number
+  action_type: 'simulate_hotel_selection' | 'simulate_flight_selection'
+  option_source_id: string
+  disclosed_amount: string
+  currency: string
+  actual_charge: string
+  mode: 'MOCK'
+  external_sharing: 'none'
+  acknowledged: boolean
+  created_at: string
 }
