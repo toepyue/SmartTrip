@@ -39,6 +39,7 @@ from app.calculation.schemas import (
     ValidateItineraryRequest,
 )
 from app.calculation.validator import validate_itinerary
+from app.config import settings
 
 # 显式预算估算项的 evidence_id（docs/09：列入 assumptions）
 MEALS_EVIDENCE_ID = "MEALS"
@@ -58,6 +59,8 @@ _META_FIELDS = {"source_id", "observed_at", "expires_at", "mode"}
 class PlanOutcome:
     draft: Draft
     repair_attempts: int
+    model_calls: int = 0
+    cost_usd: str = "0.00"
 
 
 def _decimal(value: str | None) -> Decimal | None:
@@ -85,7 +88,9 @@ class DeterministicPlanner:
         options: DemoOptions,
         now: datetime | None = None,
         preferences: list[str] | None = None,
+        model_consent: bool = False,
     ) -> PlanOutcome:
+        # model_consent 仅供 LlmPlanner 使用；确定性规划器忽略它（统一接口）。
         prefs = confirmed.preferences if preferences is None else preferences
         transport = self._pick_transport(options.transport)
         lodging = self._pick_lodging(options.lodging, prefs)
@@ -99,7 +104,7 @@ class DeterministicPlanner:
         fallback_lodgings = [l for l in options.lodging if l.source_id != lodging.source_id]
         while (
             draft.validation.status != "Valid against evidence"
-            and repair_attempts < 2
+            and repair_attempts < settings.max_repair_attempts
             and fallback_lodgings
         ):
             lodging = fallback_lodgings.pop(0)
