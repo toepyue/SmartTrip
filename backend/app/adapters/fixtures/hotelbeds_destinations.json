@@ -1,0 +1,10 @@
+{
+  "destinations": {
+    "tokyo": {
+      "code": "NRT",
+      "name": "Tokyo",
+      "countryCode": "JP"
+    }
+  },
+  "fetched_at": "2026-12-14"
+}

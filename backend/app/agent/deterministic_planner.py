@@ -129,8 +129,14 @@ class DeterministicPlanner:
         if not priced:
             return None
         # UC-07：用户偏好“最短通勤”时改用最近酒店（东京 demo：H-09 通勤 20 分钟）。
+        # LIVE 酒店无通勤数据（None）时退化为不排序，避免比较 None 崩溃。
         if any(SHORTER_COMMUTE_PREFERENCE.casefold() in p.casefold() for p in (preferences or [])):
-            return min(priced, key=lambda l: l.commute_to_office_min)
+            return min(
+                priced,
+                key=lambda l: l.commute_to_office_min
+                if l.commute_to_office_min is not None
+                else 10**9,
+            )
         return min(priced, key=lambda l: _decimal(l.total))
 
     # ---- 组装 ----
@@ -167,17 +173,26 @@ class DeterministicPlanner:
         commute: Route | None,
     ) -> CalculateBudgetRequest:
         bd = options.budget_defaults
-        local_evidence_id = commute.source_id if commute else LOCAL_TRANSPORT_FALLBACK_EVIDENCE_ID
+        lines = [
+            BudgetLine(item_id="t", category="transport", quantity=1, unit_price=transport.price, currency=transport.currency, evidence_id=transport.source_id),
+            BudgetLine(item_id="h", category="lodging", quantity=1, unit_price=lodging.total, currency=lodging.currency, evidence_id=lodging.source_id),
+        ]
+        # LIVE 酒店无市内交通派生数据时，跳过该行（不虚构金额）。
+        if lodging.local_transport_total is not None:
+            local_evidence_id = commute.source_id if commute else LOCAL_TRANSPORT_FALLBACK_EVIDENCE_ID
+            lines.append(
+                BudgetLine(item_id="l", category="local", quantity=1, unit_price=lodging.local_transport_total, currency=lodging.currency, evidence_id=local_evidence_id)
+            )
+        lines.extend(
+            [
+                BudgetLine(item_id="m", category="meals", quantity=1, unit_price=bd.meals["amount"], currency=bd.meals["currency"], evidence_id=MEALS_EVIDENCE_ID),
+                BudgetLine(item_id="c", category="contingency", quantity=1, unit_price=bd.contingency["amount"], currency=bd.contingency["currency"], evidence_id=CONTINGENCY_EVIDENCE_ID),
+            ]
+        )
         return CalculateBudgetRequest(
             base_currency=confirmed.currency,
             confirmed_budget=confirmed.budget_amount,
-            lines=[
-                BudgetLine(item_id="t", category="transport", quantity=1, unit_price=transport.price, currency=transport.currency, evidence_id=transport.source_id),
-                BudgetLine(item_id="h", category="lodging", quantity=1, unit_price=lodging.total, currency=lodging.currency, evidence_id=lodging.source_id),
-                BudgetLine(item_id="l", category="local", quantity=1, unit_price=lodging.local_transport_total, currency=lodging.currency, evidence_id=local_evidence_id),
-                BudgetLine(item_id="m", category="meals", quantity=1, unit_price=bd.meals["amount"], currency=bd.meals["currency"], evidence_id=MEALS_EVIDENCE_ID),
-                BudgetLine(item_id="c", category="contingency", quantity=1, unit_price=bd.contingency["amount"], currency=bd.contingency["currency"], evidence_id=CONTINGENCY_EVIDENCE_ID),
-            ],
+            lines=lines,
             fx_rates=self._build_fx_rates(confirmed.currency, options.fx_rates),
         )
 

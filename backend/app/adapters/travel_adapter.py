@@ -9,15 +9,26 @@
 """
 from __future__ import annotations
 
+import logging
+import os
+
 from app.adapters.base import (
     AdapterBase,
+    AdapterError,
     demo_case,
     demo_clock,
     envelope,
     example_options,
     load_fixture,
 )
+from app.adapters.live.destination_codes import resolve_destination_code
+from app.adapters.live.fx_live_adapter import LiveFxAdapter
+from app.adapters.live.hotelbeds_adapter import HotelbedsAdapter
+from app.adapters.live.ignav_adapter import IgnavAdapter
 from app.agent.state import BudgetDefaults, DemoOptions, Fx, Lodging, Route, Transport
+from app.config import settings
+
+logger = logging.getLogger(__name__)
 
 MAX_PER_CATEGORY = 3
 _META_KEYS = {"observed_at", "expires_at", "mode"}
@@ -112,6 +123,64 @@ def _options_from_case(case: str) -> DemoOptions:
     )
 
 
+def _live_ready() -> bool:
+    """LIVE 是否可启用：开关打开且供应商凭据齐全（缺一即回退 MOCK）。
+
+    运行时读取环境变量（与 ``SMARTTRIP_DEMO_CASE`` 同一模式），便于测试注入与
+    运行期切换；``settings`` 仍持有同名默认值供其它模块使用。
+    """
+    if os.getenv("SMARTTRIP_LIVE", "").strip().lower() not in {"1", "true", "yes", "on"}:
+        return False
+    return all(
+        os.getenv(name, "")
+        for name in (
+            "IGNAV_API_KEY",
+            "HOTELBEDS_API_KEY",
+            "HOTELBEDS_API_SECRET",
+            "HOTELBEDS_CLIENT_CERT_PATH",
+            "HOTELBEDS_CLIENT_KEY_PATH",
+        )
+    )
+
+
+def _load_live_options(
+    origin: str,
+    destination: str,
+    start_date: str,
+    end_date: str,
+    timezone: str,
+) -> DemoOptions:
+    """调用三家 LIVE 适配器，组装与 MOCK 相同形状的 ``DemoOptions``。
+
+    任一调用抛 ``AdapterError`` 都会向上传递，由 ``load_demo_options`` 回退 MOCK。
+    路线（通勤）无真实供应商，故 ``routes`` 恒为空；餐饮/应急金沿用 MOCK 默认。
+    """
+    hotel_dest_code = resolve_destination_code(destination)
+    if hotel_dest_code is None:
+        raise AdapterError(f"No Hotelbeds destination code for {destination!r}.")
+
+    ignav = IgnavAdapter()
+    hotelbeds = HotelbedsAdapter()
+    fx = LiveFxAdapter()
+    try:
+        transport = ignav.search_one_way(origin, destination, start_date)
+        lodging = hotelbeds.search_hotels(hotel_dest_code, start_date, end_date)
+        fx_rates = fx.rates()
+    finally:
+        ignav.close()
+        hotelbeds.close()
+        fx.close()
+
+    fixture = load_fixture()
+    return DemoOptions(
+        transport=transport[:MAX_PER_CATEGORY],
+        lodging=lodging[:MAX_PER_CATEGORY],
+        routes=[],
+        fx_rates=fx_rates,
+        budget_defaults=BudgetDefaults.model_validate(fixture["budget_defaults"]),
+    )
+
+
 def load_demo_options(
     origin: str,
     destination: str,
@@ -119,7 +188,20 @@ def load_demo_options(
     end_date: str,
     timezone: str,
 ) -> DemoOptions:
-    """检索某目的地的候选（MVP 仅东京），五个入参均为字符串。"""
+    """检索某目的地的候选（MVP 仅东京），五个入参均为字符串。
+
+    LIVE 就绪时优先走真实供应商；任一失败或返回空结果时回退 MOCK 夹具
+    （``mode`` 字段随之变回 ``MOCK``，前端据此可见，不静默）。
+    """
+    if _live_ready():
+        try:
+            live = _load_live_options(origin, destination, start_date, end_date, timezone)
+            if live.transport or live.lodging:
+                return live
+            logger.warning("LIVE providers returned empty options, falling back to MOCK.")
+        except AdapterError as exc:
+            logger.warning("LIVE providers failed, falling back to MOCK: %s", exc)
+
     fixture = load_fixture()
     case = demo_case()
     if case is not None and destination.casefold() == fixture["meta"]["destination"].casefold():
