@@ -262,6 +262,16 @@ def test_destination_code_resolution():
     assert resolve_destination_code("  TOKYO  ") == "NRT"
     assert resolve_destination_code("东京") == "NRT"
     assert resolve_destination_code("東京") == "NRT"
+    assert resolve_destination_code("Shanghai") == "PVG"
+    assert resolve_destination_code("上海") == "PVG"
+    assert resolve_destination_code("北京") == "PEK"
+    assert resolve_destination_code("Osaka") == "ITM"
+    assert resolve_destination_code("大阪") == "ITM"
+    assert resolve_destination_code("京都") == "KIX"
+    assert resolve_destination_code("Singapore") == "SIN"
+    assert resolve_destination_code("新加坡") == "SIN"
+    assert resolve_destination_code("巴黎") == "PAR"
+    assert resolve_destination_code("首尔") == "ICN"
 
 
 def test_destination_code_unknown_returns_none():

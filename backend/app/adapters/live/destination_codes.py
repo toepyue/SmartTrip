@@ -1,11 +1,14 @@
 """Hotelbeds 目的地码映射（Atlas Destination Code，P1）。
 
-Hotelbeds 的 availability 搜索使用其自有的 Atlas 目的地码（非 IATA / 城市名）。
-本模块把城市名（英文/中文/大小写不敏感）解析为 Atlas code。数据来源是
-Hotel Content API，抓取后缓存在本地 JSON（``fixtures/hotelbeds_destinations.json``），
-在线搜索只读缓存、不调用 Content API。
+Hotelbeds 的 availability 搜索使用其自有的 Atlas 目的地码（非 IATA 机场码，但
+常与机场码相同，如东京=NRT、上海=PVG）。本模块把城市名（英文/中文/繁体/大小写
+不敏感）解析为 Atlas code。
 
-维护方式：新增城市时运行 ``refresh_destination_cache()`` 重新抓取并覆盖缓存。
+数据来源是 Hotel Content API，抓取后缓存在本地 JSON
+（``fixtures/hotelbeds_destinations.json``），在线搜索只读缓存、**不调用 Content API**。
+
+维护：新增/刷新城市时手动运行 ``refresh_destination_cache()``（不带参数抓取全球
+所有目的地，分页；也可传 ``country_codes`` 只抓指定国家）。注意测试环境有每日配额。
 """
 from __future__ import annotations
 
@@ -16,15 +19,27 @@ from pathlib import Path
 
 import httpx
 
+from app.adapters.base import AdapterError
 from app.config import settings
 
 _CACHE_PATH = Path(__file__).resolve().parents[1] / "fixtures" / "hotelbeds_destinations.json"
 _CONTENT_BASE = "https://api.test.hotelbeds.com"
 
-# 中文/繁体 → 英文名（Content API 仅返回英文名，故补一层别名）。
+# 中文/繁体 → 英文名（Content API 默认只返回英文名，故补一层别名）。
 _CITY_ALIASES = {
     "东京": "tokyo",
     "東京": "tokyo",
+    "上海": "shanghai",
+    "北京": "beijing",
+    "大阪": "osaka",
+    "京都": "kyoto",
+    "伦敦": "london",
+    "倫敦": "london",
+    "新加坡": "singapore",
+    "巴黎": "paris",
+    "首尔": "seoul",
+    "首爾": "seoul",
+    "曼谷": "bangkok",
 }
 
 
@@ -49,42 +64,72 @@ def resolve_destination_code(city: str) -> str | None:
     return record.get("code") if record else None
 
 
-def refresh_destination_cache(country_codes: tuple[str, ...] = ("JP",)) -> dict:
-    """抓取 Content API 的目的地列表并写入本地缓存（维护用，不参与在线搜索）。"""
+def _fetch(country: str | None, page_size: int, headers: dict) -> dict[str, dict]:
+    """分页抓取指定国家（None=全球）的目的地，返回 {英文名小写: 记录}。"""
+    results: dict[str, dict] = {}
+    offset = 1
+    while True:
+        params: dict = {
+            "fields": "all",
+            "language": "ENG",
+            "from": offset,
+            "to": offset + page_size - 1,
+            "useSecondaryLanguage": "false",
+        }
+        if country:
+            params["countryCodes"] = country
+        resp = httpx.get(
+            f"{_CONTENT_BASE}/hotel-content-api/1.0/locations/destinations",
+            params=params,
+            headers=headers,
+            timeout=60,
+        )
+        resp.raise_for_status()
+        data = resp.json()
+        if data.get("error"):
+            raise AdapterError(f"Hotelbeds Content API error: {data['error']}")
+
+        records = data.get("destinations", [])
+        for record in records:
+            name = _name_of(record)
+            if name:
+                results[name.casefold()] = {
+                    "code": record.get("code"),
+                    "name": name,
+                    "countryCode": record.get("countryCode"),
+                }
+
+        total = int(data.get("total") or 0)
+        if not records or offset + page_size - 1 >= total:
+            break
+        offset += page_size
+    return results
+
+
+def refresh_destination_cache(
+    country_codes: tuple[str, ...] | None = None, page_size: int = 1000
+) -> dict:
+    """抓取 Content API 目的地并写入本地缓存（维护用，不参与在线搜索）。
+
+    ``country_codes=None`` 时抓取全球所有目的地（分页，约 7436 个）；否则只抓指定
+    国家。测试环境有每日配额，全量抓取约需 8 页请求。
+    """
     timestamp = int(time.time())
     signature = hashlib.sha256(
         f"{settings.hotelbeds_api_key}{settings.hotelbeds_api_secret}{timestamp}".encode()
     ).hexdigest()
+    headers = {
+        "Accept": "application/json",
+        "Api-key": settings.hotelbeds_api_key,
+        "X-Signature": signature,
+    }
 
     destinations: dict[str, dict] = {}
-    for country in country_codes:
-        resp = httpx.get(
-            f"{_CONTENT_BASE}/hotel-content-api/1.0/locations/destinations",
-            params={
-                "fields": "all",
-                "language": "ENG",
-                "countryCodes": country,
-                "from": 1,
-                "to": 100,
-                "useSecondaryLanguage": "false",
-            },
-            headers={
-                "Accept": "application/json",
-                "Api-key": settings.hotelbeds_api_key,
-                "X-Signature": signature,
-            },
-            timeout=30,
-        )
-        resp.raise_for_status()
-        for record in resp.json().get("destinations", []):
-            name = _name_of(record)
-            if not name:
-                continue
-            destinations[name.casefold()] = {
-                "code": record.get("code"),
-                "name": name,
-                "countryCode": record.get("countryCode"),
-            }
+    if country_codes:
+        for country in country_codes:
+            destinations.update(_fetch(country, page_size, headers))
+    else:
+        destinations.update(_fetch(None, page_size, headers))
 
     _CACHE_PATH.parent.mkdir(parents=True, exist_ok=True)
     _CACHE_PATH.write_text(
