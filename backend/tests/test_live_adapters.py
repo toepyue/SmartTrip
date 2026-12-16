@@ -272,6 +272,10 @@ def test_destination_code_resolution():
     assert resolve_destination_code("新加坡") == "SIN"
     assert resolve_destination_code("巴黎") == "PAR"
     assert resolve_destination_code("首尔") == "ICN"
+    assert resolve_destination_code("London") == "LON"
+    assert resolve_destination_code("伦敦") == "LON"
+    assert resolve_destination_code("New York") == "NYC"
+    assert resolve_destination_code("纽约") == "NYC"
 
 
 def test_destination_code_unknown_returns_none():

@@ -25,6 +25,16 @@
       "name": "Kyoto",
       "countryCode": "JP"
     },
+    "london": {
+      "code": "LON",
+      "name": "London",
+      "countryCode": "UK"
+    },
+    "new york": {
+      "code": "NYC",
+      "name": "New York",
+      "countryCode": "US"
+    },
     "singapore": {
       "code": "SIN",
       "name": "Singapore",
@@ -46,5 +56,5 @@
       "countryCode": "TH"
     }
   },
-  "fetched_at": "2026-12-14"
+  "fetched_at": "2026-12-16"
 }

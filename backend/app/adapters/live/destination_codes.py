@@ -35,6 +35,8 @@ _CITY_ALIASES = {
     "京都": "kyoto",
     "伦敦": "london",
     "倫敦": "london",
+    "纽约": "new york",
+    "紐約": "new york",
     "新加坡": "singapore",
     "巴黎": "paris",
     "首尔": "seoul",
