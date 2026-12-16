@@ -76,6 +76,15 @@ class Transport(Meta):
     duration_minutes: int | None = None
     stops: int | None = None
     cabin_class: str | None = None
+    # LIVE 往返航班返程展示字段（MOCK 夹具不填、默认 None）。
+    return_depart_utc: str | None = None
+    return_arrive_utc: str | None = None
+    return_flight_number: str | None = None
+    return_depart_airport: str | None = None
+    return_arrive_airport: str | None = None
+    return_duration_minutes: int | None = None
+    return_stops: int | None = None
+    booking_url: str | None = None
 
 
 class Lodging(Meta):

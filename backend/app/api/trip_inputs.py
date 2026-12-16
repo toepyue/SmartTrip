@@ -13,7 +13,8 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstrai
 
 NonEmpty = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 Amount = Annotated[str, StringConstraints(pattern=r"^[0-9]+(?:\.[0-9]+)?$")]
-Currency = Literal["CNY", "JPY"]
+SUPPORTED_CURRENCIES = ("CNY", "USD", "EUR", "GBP", "JPY", "HKD", "SGD")
+Currency = Literal["CNY", "USD", "EUR", "GBP", "JPY", "HKD", "SGD"]
 ISO_DATE = r"[0-9]{4}-[0-9]{2}-[0-9]{2}"
 REQUIRED_FIELDS = ("origin", "destination", "start_date", "end_date", "timezone", "budget_amount", "currency")
 

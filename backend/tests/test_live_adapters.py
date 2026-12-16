@@ -410,3 +410,60 @@ def test_load_demo_options_returns_live_options_when_ready(monkeypatch):
     )
     assert options is live
     assert options.transport[0].mode == "LIVE"
+
+
+def test_unified_city_resolution_codes_and_hubs():
+    from app.adapters.live.cities import infer_timezone
+
+    assert resolve_destination_code("LON") == "LON"
+    assert resolve_destination_code("LHR") == "LON"
+    assert resolve_destination_code("San Francisco") == "SFO"
+    assert resolve_destination_code("London, UK") == "LON"
+    assert resolve_airport("London") == "LON"
+    assert resolve_airport("LHR") == "LHR"
+    assert resolve_airport("Singapore") == "SIN"
+    assert resolve_airport("San Francisco") == "SFO"
+    assert infer_timezone("London") == "Europe/London"
+    assert infer_timezone("NYC") == "America/New_York"
+
+
+def test_fx_live_supports_gbp_and_custom_base_currency():
+    def handler(request):
+        assert request.url.params["from"] == "USD"
+        assert "to" not in request.url.params
+        return httpx.Response(
+            200,
+            json={"amount": 1.0, "base": "USD", "rates": {"GBP": 0.8, "CNY": 7.2, "EUR": 0.9}},
+        )
+
+    rates = LiveFxAdapter(client=_client(handler)).rates(base_currency="USD")
+    by_id = {fx.source_id: fx for fx in rates}
+    assert by_id["FX-BASE"].from_ == "USD"
+    assert by_id["FX-GBP-USD"].rate == "1.250000"
+    assert by_id["FX-CNY-USD"].from_ == "CNY"
+
+
+def test_load_demo_options_raises_clear_error_for_non_mock_city_on_live_failure(monkeypatch):
+    monkeypatch.setattr(travel_adapter, "_live_ready", lambda: True)
+    monkeypatch.setattr(
+        travel_adapter,
+        "_load_live_options",
+        lambda *a, **k: (_ for _ in ()).throw(AdapterError("Ignav timeout")),
+    )
+    with pytest.raises(AdapterError, match="Ignav timeout"):
+        travel_adapter.load_demo_options(
+            "Shanghai", "London", "2026-12-20", "2026-12-22", "Europe/London"
+        )
+
+
+def test_system_mode_endpoint(monkeypatch):
+    from fastapi.testclient import TestClient
+    from app.main import app
+
+    monkeypatch.delenv("SMARTTRIP_LIVE", raising=False)
+    resp = TestClient(app).get("/api/v1/system/mode")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["data_mode"] == "MOCK"
+    assert "GBP" in body["supported_currencies"]
+    assert "USD" in body["supported_currencies"]

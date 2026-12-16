@@ -127,24 +127,32 @@ export function validateTripForm(form: TripForm): { errors: FieldErrors; request
   }
 }
 
-// 服务端返回的草稿 → 表单（只填服务端识别出的字段，不覆盖用户已填的值）
-export function applyDraft(form: TripForm, draft: TripDraft): TripForm {
-  const keep = (current: string, next: string | null) => current.trim() ? current : next ?? ''
-  const tz = keep(form.timezone, draft.timezone)
+// 服务端返回的草稿 → 表单（replace=true 时用新提取的非空值覆盖，适合用户修改描述后重新提取）
+export function applyDraft(form: TripForm, draft: TripDraft, replace = false): TripForm {
+  const pick = (current: string, next: string | null) =>
+    replace ? (next ?? current) : (current.trim() ? current : next ?? '')
+  const tz = pick(form.timezone, draft.timezone)
+  const mappedEvents = tz && draft.fixed_events.length > 0
+    ? draft.fixed_events.map(e => {
+        const s = utcToLocal(e.start_utc, tz)
+        return newEventRow({ title: e.title, date: s.date, start: s.time, end: utcToLocal(e.end_utc, tz).time, location: e.location ?? '' })
+      })
+    : null
   return {
     ...form,
-    origin: keep(form.origin, draft.origin),
-    destination: keep(form.destination, draft.destination),
-    startDate: keep(form.startDate, draft.start_date),
-    endDate: keep(form.endDate, draft.end_date),
+    origin: pick(form.origin, draft.origin),
+    destination: pick(form.destination, draft.destination),
+    startDate: pick(form.startDate, draft.start_date),
+    endDate: pick(form.endDate, draft.end_date),
     timezone: tz,
-    budgetAmount: keep(form.budgetAmount, draft.budget_amount),
-    currency: form.currency || draft.currency || '',
-    preferences: form.preferences.trim() ? form.preferences : draft.preferences.join(', '),
-    events: form.events.length > 0 || !tz ? form.events : draft.fixed_events.map(e => {
-      const s = utcToLocal(e.start_utc, tz)
-      return newEventRow({ title: e.title, date: s.date, start: s.time, end: utcToLocal(e.end_utc, tz).time, location: e.location ?? '' })
-    }),
+    budgetAmount: pick(form.budgetAmount, draft.budget_amount),
+    currency: replace ? (draft.currency ?? form.currency) : (form.currency || draft.currency || ''),
+    preferences: replace
+      ? (draft.preferences.length > 0 ? draft.preferences.join(', ') : form.preferences)
+      : (form.preferences.trim() ? form.preferences : draft.preferences.join(', ')),
+    events: replace
+      ? (mappedEvents ?? form.events)
+      : (form.events.length > 0 || !mappedEvents ? form.events : mappedEvents),
   }
 }
 

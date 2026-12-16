@@ -20,6 +20,7 @@ from pathlib import Path
 import httpx
 
 from app.adapters.base import AdapterError
+from app.adapters.live.cities import resolve_city_atlas
 from app.config import settings
 
 _CACHE_PATH = Path(__file__).resolve().parents[1] / "fixtures" / "hotelbeds_destinations.json"
@@ -59,11 +60,22 @@ def _load_cache() -> dict[str, dict]:
 
 
 def resolve_destination_code(city: str) -> str | None:
-    """城市名 → Hotelbeds Atlas destination code；未知城市返回 None。"""
+    """城市名或机场/Atlas 代码 → Hotelbeds Atlas destination code；未知城市返回 None。"""
     key = city.strip().casefold()
+    if not key:
+        return None
     key = _CITY_ALIASES.get(key, key)
-    record = _load_cache().get(key)
-    return record.get("code") if record else None
+    cache = _load_cache()
+    record = cache.get(key)
+    if record and record.get("code"):
+        return record["code"]
+    # 支持直接输入缓存中已有的 Atlas 代码（如 LON、NRT、NYC）
+    upper = key.upper()
+    for rec in cache.values():
+        if str(rec.get("code", "")).upper() == upper:
+            return rec["code"]
+    # 回退到统一城市标准库（支持全球 60+ 热门城市、常见英文别名与 IATA/Atlas 码）
+    return resolve_city_atlas(city)
 
 
 def _fetch(country: str | None, page_size: int, headers: dict) -> dict[str, dict]:

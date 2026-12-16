@@ -1,6 +1,6 @@
 """Trip creation, confirmed inputs, and account-scoped trip management."""
 from datetime import date, datetime, timedelta
-from typing import Annotated
+from typing import Annotated, Literal
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, Response
@@ -15,6 +15,8 @@ from app.api.trip_inputs import (
     ConfirmTrip,
     CreatedTrip,
     CreateTrip,
+    NonEmpty,
+    TripDraft,
     build_draft,
     confirmed_fields,
     invalid_input,
@@ -22,6 +24,7 @@ from app.api.trip_inputs import (
 )
 from app.db.models import AuditLog, Trip
 from app.db.repository import confirm_input, get_confirmed_input, lock_owned_trip
+from app.services.goal_extractor import extract_goal
 
 router = APIRouter(prefix="/api/v1/trips", tags=["trips"])
 
@@ -41,6 +44,32 @@ class ConsentUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
     calendar_consent: StrictBool | None = None
     model_consent: StrictBool | None = None
+
+
+class ExtractGoalRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    raw_goal: NonEmpty
+    use_llm: StrictBool = True
+
+
+class ExtractGoalResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    draft: TripDraft
+    missing_fields: list[str]
+    extractor: Literal["llm", "rule_fallback"]
+    warnings: list[str]
+
+
+@router.post("/extract", response_model=ExtractGoalResponse)
+def extract_trip_goal(data: ExtractGoalRequest, user: CurrentUser):
+    """Preview-only natural language extraction (no Trip DB row created)."""
+    result = extract_goal(data.raw_goal, use_llm=data.use_llm)
+    return ExtractGoalResponse(
+        draft=result.draft,
+        missing_fields=result.missing_fields,
+        extractor=result.extractor,
+        warnings=result.warnings,
+    )
 
 
 @router.post("", response_model=CreatedTrip, status_code=201)

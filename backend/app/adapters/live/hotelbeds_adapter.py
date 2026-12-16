@@ -68,11 +68,14 @@ class HotelbedsAdapter:
         # 用 certifi 的 CA 包校验服务端证书（Amazon/Starfield 链；系统 OpenSSL 信任库
         # 可能缺 Amazon Root CA 1），同时加载客户端证书实现 mTLS。
         ctx = ssl.create_default_context(cafile=certifi.where())
-        ctx.load_cert_chain(
-            certfile=self.cert_path,
-            keyfile=self.key_path,
-            password=self.key_password or None,
-        )
+        try:
+            ctx.load_cert_chain(
+                certfile=self.cert_path,
+                keyfile=self.key_path,
+                password=self.key_password or None,
+            )
+        except (OSError, ssl.SSLError) as exc:
+            raise AdapterError(f"Failed to load Hotelbeds mTLS certificate: {exc}") from exc
         return ctx
 
     def close(self) -> None:
@@ -98,6 +101,7 @@ class HotelbedsAdapter:
         adults: int = 1,
         rooms: int = 1,
         children: int = 0,
+        limit: int = MAX_PER_CATEGORY,
     ) -> list[Lodging]:
         """按目的地与入住区间检索可用酒店（POST hotel-api/1.0/hotels）。
 
@@ -120,9 +124,11 @@ class HotelbedsAdapter:
             raise AdapterError(f"Hotelbeds request failed: {exc}") from exc
         except ValueError as exc:
             raise AdapterError("Hotelbeds returned non-JSON response.") from exc
-        return self._to_lodgings(data, check_in, check_out)
+        return self._to_lodgings(data, check_in, check_out, limit=limit)
 
-    def _to_lodgings(self, data: dict, check_in: str, check_out: str) -> list[Lodging]:
+    def _to_lodgings(
+        self, data: dict, check_in: str, check_out: str, limit: int = MAX_PER_CATEGORY
+    ) -> list[Lodging]:
         nights = (date.fromisoformat(check_out) - date.fromisoformat(check_in)).days
         if nights <= 0:
             raise AdapterError("Invalid stay: checkOut must be after checkIn.")
@@ -130,7 +136,7 @@ class HotelbedsAdapter:
         # 响应形如 {"hotels": {"hotels": [...], "total": N}}：外层是对象，内层才是数组。
         hotels = (data.get("hotels") or {}).get("hotels", [])
         result: list[Lodging] = []
-        for hotel in hotels[:MAX_PER_CATEGORY]:
+        for hotel in hotels[:limit]:
             lodging = self._lodging(hotel, nights, observed)
             if lodging is not None:
                 result.append(lodging)

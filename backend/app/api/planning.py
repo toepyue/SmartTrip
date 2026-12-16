@@ -18,8 +18,9 @@ from pydantic import BaseModel, ConfigDict
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.adapters.base import AdapterError, demo_clock, live_ready
+from app.adapters.base import AdapterError, demo_clock, live_ready, llm_ready
 from app.adapters.travel_adapter import load_demo_options
+from app.agent.llm_planner import DeepSeekModelClient
 from app.agent.orchestrator import AgentOrchestrator
 from app.agent.state import ConfirmedInput, DemoOptions, Run
 from app.api.deps import CurrentUser, DB
@@ -81,6 +82,7 @@ def read_options(trip_id: str, db: DB, user: CurrentUser) -> DemoOptions:
             confirmed["start_date"],
             confirmed["end_date"],
             confirmed["timezone"],
+            base_currency=confirmed.get("currency", "CNY"),
         )
     except AdapterError as exc:
         raise HTTPException(
@@ -220,11 +222,12 @@ def _execute_run(
         db.commit()
 
         confirmed = ConfirmedInput.model_validate(confirmed_data)
-        # NFR-A6：向 LLM 发送前校验 trip.model_consent。未配置模型客户端时
-        # orchestrator 走确定性降级，本标志不会产生任何外部调用。
+        # NFR-A6：向 LLM 发送前校验 trip.model_consent。仅当用户授权且配置了 DeepSeek Key 时
+        # 才注入 DeepSeekModelClient；否则走确定性降级，零外部模型调用。
         trip = db.get(Trip, trip_id)
         model_consent = bool(trip and trip.model_consent)
-        orchestrator = AgentOrchestrator(load_options=load_demo_options)
+        llm_client = DeepSeekModelClient() if (model_consent and llm_ready()) else None
+        orchestrator = AgentOrchestrator(load_options=load_demo_options, llm_client=llm_client)
         _orchestrators[run_id] = orchestrator
         try:
             state, draft = orchestrator.run(
@@ -244,6 +247,8 @@ def _execute_run(
             run.model_calls_count = state.model_calls_count
             run.repair_attempts = state.repair_attempts
             run.estimated_cost_usd = state.estimated_cost_usd
+            if state.model_calls_count > 0:
+                run.planner_mode = "llm_react"
 
             if state.status == "Canceled":
                 run.status = "Canceled"
@@ -268,3 +273,5 @@ def _execute_run(
                 db.commit()
         finally:
             _orchestrators.pop(run_id, None)
+            if llm_client is not None:
+                llm_client.close()

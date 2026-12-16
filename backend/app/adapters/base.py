@@ -125,6 +125,11 @@ def live_ready() -> bool:
     )
 
 
+def llm_ready() -> bool:
+    """是否配置了可用的 DeepSeek LLM API Key。"""
+    return bool(os.getenv("DEEPSEEK_API_KEY", "").strip())
+
+
 def example_options(case: str) -> tuple[dict, datetime]:
     """返回场景的候选合集与观测时钟。"""
     examples = load_examples()

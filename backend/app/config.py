@@ -63,6 +63,25 @@ class Settings:
         default_factory=lambda: os.getenv("FX_LIVE_BASE_URL", "https://api.frankfurter.dev/v1")
     )
 
+    # ---- DeepSeek LLM（可选，OpenAI 兼容接口）----
+    deepseek_api_key: str = field(default_factory=lambda: os.getenv("DEEPSEEK_API_KEY", ""))
+    deepseek_base_url: str = field(
+        default_factory=lambda: os.getenv("DEEPSEEK_BASE_URL", "https://api.deepseek.com")
+    )
+    deepseek_model: str = field(
+        default_factory=lambda: os.getenv("DEEPSEEK_MODEL", "deepseek-chat")
+    )
+    llm_timeout_seconds: int = 20
+
+    # ---- 免费开源路线估算（OSM Nominatim + OSRM）----
+    nominatim_base_url: str = field(
+        default_factory=lambda: os.getenv("NOMINATIM_BASE_URL", "https://nominatim.openstreetmap.org")
+    )
+    osrm_base_url: str = field(
+        default_factory=lambda: os.getenv("OSRM_BASE_URL", "https://router.project-osrm.org")
+    )
+    route_timeout_seconds: int = 6
+
     # ---- Run Envelope（SRS 5.5 / NFR-A3）----
     max_external_calls_per_run: int = 12
     max_model_calls_per_run: int = 4

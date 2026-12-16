@@ -38,36 +38,40 @@ class LiveFxAdapter:
         self._client.close()
 
     def rates(self, base_currency: str = "CNY") -> list[Fx]:
+        base = base_currency.strip().upper() or "CNY"
         observed = self.clock()
-        result = [self._identity(base_currency, observed)]
+        result = [self._identity(base, observed)]
         try:
-            resp = self._client.get(
-                "/latest", params={"from": base_currency, "to": ",".join(_TARGETS)}
-            )
+            # 不限 to 参数：一次请求取回 ECB/Frankfurter 支持的全部主流币种（含 GBP/USD/EUR/JPY/HKD/SGD 等）。
+            resp = self._client.get("/latest", params={"from": base})
             resp.raise_for_status()
             data = resp.json()
         except (httpx.HTTPError, ValueError) as exc:
             raise AdapterError(f"FX provider request failed: {exc}") from exc
 
         rates = data.get("rates") or {}
-        for target in _TARGETS:
-            if target not in rates:
+        for target, raw_rate in rates.items():
+            code = str(target).strip().upper()
+            if not code or code == base:
                 continue
-            inverse = (Decimal("1") / Decimal(str(rates[target]))).quantize(
+            rate_dec = Decimal(str(raw_rate))
+            if rate_dec <= 0:
+                continue
+            inverse = (Decimal("1") / rate_dec).quantize(
                 Decimal("0.000001"), rounding=ROUND_HALF_UP
             )
-            source_id = f"FX-{target}-{base_currency}"
+            source_id = f"FX-{code}-{base}"
             meta = envelope(source_id, "fx", observed, mode="LIVE")
             result.append(
                 Fx.model_validate(
                     {
                         **meta,
-                        "from_": target,
-                        "to": base_currency,
+                        "from_": code,
+                        "to": base,
                         "rate": str(inverse),
                         "raw": {
-                            "from": target,
-                            "to": base_currency,
+                            "from": code,
+                            "to": base,
                             "rate": str(inverse),
                             "provider": "frankfurter",
                         },
