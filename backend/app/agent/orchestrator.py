@@ -16,6 +16,7 @@ RunEnvelope（NFR-A3）在此统一强制：
 """
 from __future__ import annotations
 
+import inspect
 import time
 import uuid
 from datetime import datetime
@@ -114,12 +115,22 @@ class AgentOrchestrator:
         self._check_envelope(run)
         if self.load_options is None:
             raise RuntimeError("No load_options adapter was injected.")
+        sig = inspect.signature(self.load_options)
+        has_var_kw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values())
+        kwargs: dict = {}
+        if has_var_kw or "base_currency" in sig.parameters:
+            kwargs["base_currency"] = confirmed.currency
+        if has_var_kw or "fixed_events" in sig.parameters:
+            kwargs["fixed_events"] = confirmed.fixed_events
+        if has_var_kw or "max_candidates" in sig.parameters:
+            kwargs["max_candidates"] = 10
         return self.load_options(
             confirmed.origin,
             confirmed.destination,
             confirmed.start_date,
             confirmed.end_date,
             confirmed.timezone,
+            **kwargs,
         )
 
     def _check_envelope(self, run: Run) -> None:

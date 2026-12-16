@@ -35,6 +35,30 @@ export async function startRun(tripId: string, inputVersionId: string, mockCase:
   return run
 }
 
+export async function replanRun(tripId: string, baseVersionId: string, preferences: string[]): Promise<Run> {
+  if (!USE_MOCK) {
+    return api(`${root(tripId)}/runs/replan`, {
+      method: 'POST',
+      body: JSON.stringify({ base_version_id: baseVersionId, preferences }),
+    })
+  }
+  await wait(300)
+  const rev = revision as unknown as Version
+  return {
+    run_id: `mock-replan-${Date.now()}`,
+    trip_id: tripId,
+    input_version_id: rev.input_version_id,
+    status: 'Completed',
+    planner_mode: 'deterministic_demo',
+    version_id: rev.version_id,
+    external_calls_count: 1,
+    model_calls_count: 0,
+    repair_attempts: 0,
+    estimated_cost_usd: '0.00',
+    failure_reason: null,
+  }
+}
+
 export async function getRun(tripId: string, runId: string): Promise<Run> {
   if (!USE_MOCK) return api(`${root(tripId)}/runs/${encodeURIComponent(runId)}`)
   await wait(300)

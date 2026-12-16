@@ -4,12 +4,12 @@ import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import type { FormEvent, MouseEvent, ReactNode } from 'react'
 import { ApiError } from '../api/client'
-import { confirmTrip, createTrip, setConsent, USE_MOCK } from '../api/trips'
+import { confirmTrip, createTrip, extractGoal, getSystemMode, setConsent, USE_MOCK } from '../api/trips'
 import { MOCK_CASES, startRun, stopRun, waitForRun } from '../api/runs'
 import type { MockCase } from '../api/runs'
 import RunProgressBar from '../components/RunProgressBar'
 import { usePageTitle } from '../lib/usePageTitle'
-import type { ConfirmTripResponse, Run } from '../types/smarttrip'
+import type { ConfirmTripResponse, Currency, Run, SystemMode } from '../types/smarttrip'
 import {
   applyDraft, emptyForm, FIELD_LABEL, newEventRow, SERVER_FIELD, validateTripForm,
 } from '../lib/tripValidation'
@@ -19,7 +19,34 @@ import type { EventRow, FieldErrors, TripForm } from '../lib/tripValidation'
 const input = 'w-full min-w-0 rounded-md border border-[#71837e] bg-white px-3 py-2 aria-[invalid=true]:border-[#8f2632] aria-[invalid=true]:border-2'
 const primary = 'rounded-md bg-[#086053] px-4 py-2.5 font-semibold text-white disabled:opacity-60'
 const secondary = 'rounded-md border border-[#086053] px-4 py-2 font-semibold text-[#07564c] disabled:opacity-60'
-const TIME_ZONES = ['Asia/Tokyo', 'Asia/Shanghai', 'Asia/Seoul', 'Asia/Singapore', 'Europe/London', 'America/New_York']
+const CURRENCIES: Currency[] = ['CNY', 'USD', 'EUR', 'GBP', 'JPY', 'HKD', 'SGD']
+const TIME_ZONES = [
+  'Asia/Tokyo', 'Asia/Shanghai', 'Asia/Hong_Kong', 'Asia/Taipei', 'Asia/Seoul', 'Asia/Singapore',
+  'Asia/Bangkok', 'Asia/Dubai', 'Europe/London', 'Europe/Paris', 'Europe/Berlin', 'Europe/Amsterdam',
+  'Europe/Zurich', 'Europe/Madrid', 'Europe/Rome', 'America/New_York', 'America/Chicago',
+  'America/Los_Angeles', 'America/Toronto', 'Australia/Sydney',
+]
+const CITY_TIMEZONES: Record<string, string> = {
+  tokyo: 'Asia/Tokyo', tyo: 'Asia/Tokyo', nrt: 'Asia/Tokyo', hnd: 'Asia/Tokyo',
+  osaka: 'Asia/Tokyo', osa: 'Asia/Tokyo', kix: 'Asia/Tokyo', itm: 'Asia/Tokyo', kyoto: 'Asia/Tokyo',
+  shanghai: 'Asia/Shanghai', pvg: 'Asia/Shanghai', sha: 'Asia/Shanghai',
+  beijing: 'Asia/Shanghai', pek: 'Asia/Shanghai', guangzhou: 'Asia/Shanghai', shenzhen: 'Asia/Shanghai',
+  'hong kong': 'Asia/Hong_Kong', hkg: 'Asia/Hong_Kong', taipei: 'Asia/Taipei', tpe: 'Asia/Taipei',
+  seoul: 'Asia/Seoul', icn: 'Asia/Seoul', sel: 'Asia/Seoul',
+  singapore: 'Asia/Singapore', sin: 'Asia/Singapore', bangkok: 'Asia/Bangkok', bkk: 'Asia/Bangkok',
+  dubai: 'Asia/Dubai', dxb: 'Asia/Dubai',
+  london: 'Europe/London', lon: 'Europe/London', lhr: 'Europe/London', lgw: 'Europe/London',
+  paris: 'Europe/Paris', par: 'Europe/Paris', cdg: 'Europe/Paris',
+  frankfurt: 'Europe/Berlin', fra: 'Europe/Berlin', berlin: 'Europe/Berlin', munich: 'Europe/Berlin',
+  amsterdam: 'Europe/Amsterdam', ams: 'Europe/Amsterdam', zurich: 'Europe/Zurich', zrh: 'Europe/Zurich',
+  madrid: 'Europe/Madrid', mad: 'Europe/Madrid', barcelona: 'Europe/Madrid', bcn: 'Europe/Madrid',
+  rome: 'Europe/Rome', rom: 'Europe/Rome', milan: 'Europe/Milan',
+  'new york': 'America/New_York', nyc: 'America/New_York', jfk: 'America/New_York', boston: 'America/New_York',
+  chicago: 'America/Chicago', chi: 'America/Chicago',
+  'san francisco': 'America/Los_Angeles', sfo: 'America/Los_Angeles',
+  'los angeles': 'America/Los_Angeles', lax: 'America/Los_Angeles', seattle: 'America/Los_Angeles',
+  toronto: 'America/Toronto', yyz: 'America/Toronto', sydney: 'Australia/Sydney', syd: 'Australia/Sydney',
+}
 
 function Field({ id, label, hint, error, children }: {
   id: string; label: string; hint?: string; error?: string; children: ReactNode
@@ -53,6 +80,7 @@ export default function TripInputPage() {
   const [errors, setErrors] = useState<FieldErrors>({})
   const [tripId, setTripId] = useState<string | null>(null)
   const [missing, setMissing] = useState<string[] | null>(null)
+  const [extractInfo, setExtractInfo] = useState<{ extractor: 'llm' | 'rule_fallback'; warnings: string[] } | null>(null)
   const [busy, setBusy] = useState<'extract' | 'confirm' | null>(null)
   const [formError, setFormError] = useState('')
   const [confirmed, setConfirmed] = useState<ConfirmTripResponse | null>(null)
@@ -60,15 +88,34 @@ export default function TripInputPage() {
   const [run, setRun] = useState<Run | null>(null)
   const [stopping, setStopping] = useState(false)
   const [mockCase, setMockCase] = useState<MockCase>('baseline')
+  const [sysMode, setSysMode] = useState<SystemMode | null>(null)
+  const autoTzRef = useRef<string>('')
   const pollRef = useRef<AbortController | null>(null)
   const progressRef = useRef<HTMLDivElement>(null)
   const navigate = useNavigate()
   const running = run?.status === 'Queued' || run?.status === 'Running'
+  const isLive = !USE_MOCK && sysMode?.data_mode === 'LIVE'
 
   useEffect(() => () => pollRef.current?.abort(), [])
+  useEffect(() => {
+    let ignore = false
+    getSystemMode().then(m => { if (!ignore) setSysMode(m) }).catch(() => {})
+    return () => { ignore = true }
+  }, [])
 
   function update<K extends keyof TripForm>(key: K, value: TripForm[K]) {
-    setForm(f => ({ ...f, [key]: value }))
+    setForm(f => {
+      const next = { ...f, [key]: value }
+      if (key === 'destination' && typeof value === 'string') {
+        const inferred = CITY_TIMEZONES[value.trim().toLowerCase()]
+        if (inferred && (!f.timezone.trim() || f.timezone === autoTzRef.current)) {
+          next.timezone = inferred
+          autoTzRef.current = inferred
+        }
+      }
+      if (key === 'timezone') autoTzRef.current = ''
+      return next
+    })
     setConfirmed(null) // 改动后需要重新确认
   }
   function updateEvent(key: string, patch: Partial<EventRow>) {
@@ -92,12 +139,14 @@ export default function TripInputPage() {
 
   async function reviewGoal() {
     if (!form.rawGoal.trim()) { showErrors({ raw_goal: 'Describe your trip first.' }); return }
-    setBusy('extract'); setErrors({}); setFormError('')
+    setBusy('extract'); setErrors({}); setFormError(''); setExtractInfo(null)
     try {
-      const created = await createTrip({ raw_goal: form.rawGoal.trim() })
-      setTripId(created.trip_id)
-      setForm(f => applyDraft(f, created.draft))
-      setMissing(created.missing_fields)
+      const extracted = await extractGoal(form.rawGoal.trim(), true)
+      if (extracted.draft.timezone) autoTzRef.current = extracted.draft.timezone
+      setForm(f => applyDraft(f, extracted.draft, true))
+      setMissing(extracted.missing_fields)
+      setExtractInfo({ extractor: extracted.extractor, warnings: extracted.warnings })
+      setConfirmed(null)
     } catch (e) { serverError(e) } finally { setBusy(null) }
   }
 
@@ -164,7 +213,10 @@ export default function TripInputPage() {
   return <section className="mx-auto max-w-6xl">
     <div className="flex flex-wrap items-center gap-3">
       <h1>Plan a trip</h1>
-      {USE_MOCK && <span className="rounded bg-[#fff1c2] px-2 py-0.5 text-sm font-bold text-[#5c4300]">MOCK</span>}
+      {isLive
+        ? <span className="rounded bg-[#d6f5e6] px-2 py-0.5 text-sm font-bold text-[#07564c]">LIVE</span>
+        : (USE_MOCK || sysMode?.data_mode === 'MOCK') && <span className="rounded bg-[#fff1c2] px-2 py-0.5 text-sm font-bold text-[#5c4300]">MOCK</span>}
+      {sysMode?.llm_enabled && <span className="rounded bg-[#e3ece9] px-2 py-0.5 text-sm font-semibold text-[#07564c]">AI Ready</span>}
     </div>
     <p className="mt-1 text-[#4e615b]">One traveller, one destination, 1–7 days. Nothing is booked or charged.</p>
 
@@ -186,20 +238,24 @@ export default function TripInputPage() {
           <legend className="float-left mb-4 w-full text-lg font-semibold">Describe your trip</legend>
           <div className="clear-left grid gap-3">
           <Field id="raw_goal" label="Travel goal" error={fieldError('raw_goal')}
-            hint="Optional. For example: Three days in Tokyo for business from Shanghai, CNY 5000.">
+            hint="Optional. Example: Fly from Shanghai to London on Dec 20 for 3 days, budget 20000 CNY, client meeting on Dec 21 10:00-11:30 at Canary Wharf.">
             <textarea {...describe('raw_goal', fieldError('raw_goal'), true)} rows={3} className={input}
               value={form.rawGoal} onChange={e => update('rawGoal', e.target.value)} />
           </Field>
           <div>
             <button type="button" className={secondary} disabled={busy !== null} onClick={reviewGoal}>
-              {busy === 'extract' ? 'Reading your goal…' : 'Review extracted inputs'}
+              {busy === 'extract' ? 'Extracting trip details…' : 'Extract & fill form'}
             </button>
           </div>
-          {missing && <p role="status" className="rounded-md bg-[#eef5f2] p-3">
-            {missing.length === 0
-              ? 'All required fields were filled from your goal. Check them below.'
-              : `Filled what we could. Please add: ${missing.map(m => FIELD_LABEL[m] ?? m).join(', ')}.`}
-          </p>}
+          {missing && <div role="status" className="grid gap-1 rounded-md bg-[#eef5f2] p-3">
+            <p>
+              {extractInfo?.extractor === 'llm' ? 'AI filled ' : ''}
+              {missing.length === 0
+                ? 'all required fields from your goal. Review or edit them below.'
+                : `what it could. Please add: ${missing.map(m => FIELD_LABEL[m] ?? m).join(', ')}.`}
+            </p>
+            {extractInfo?.warnings.map((w, i) => <p key={i} className="text-sm text-[#5c4300]">{w}</p>)}
+          </div>}
           </div>
         </fieldset>
 
@@ -237,8 +293,7 @@ export default function TripInputPage() {
               <select {...describe('currency', fieldError('currency'))} className={input} value={form.currency}
                 onChange={e => update('currency', e.target.value as TripForm['currency'])}>
                 <option value="">Choose</option>
-                <option value="CNY">CNY</option>
-                <option value="JPY">JPY</option>
+                {(sysMode?.supported_currencies ?? CURRENCIES).map(c => <option key={c} value={c}>{c}</option>)}
               </select>
             </Field>
           </div>
@@ -310,8 +365,14 @@ export default function TripInputPage() {
             <input {...describe('demo_ack', fieldError('demo_ack'), true)} type="checkbox" className="mt-1 size-5 shrink-0"
               checked={form.demoAck} onChange={e => update('demoAck', e.target.checked)} />
             <div className="grid gap-1">
-              <label htmlFor="demo_ack" className="font-semibold">Use demo data (MOCK)</label>
-              <small id="demo_ack-hint" className="text-[#4e615b]">Prices, flights, hotels and routes come from a fixed demo data set. No real booking or payment is made.</small>
+              <label htmlFor="demo_ack" className="font-semibold">
+                {isLive ? 'Acknowledge live quotes (no booking)' : 'Use demo data (MOCK)'}
+              </label>
+              <small id="demo_ack-hint" className="text-[#4e615b]">
+                {isLive
+                  ? 'Flights, hotels and exchange rates are fetched from live providers. No real booking or payment is made.'
+                  : 'Prices, flights, hotels and routes come from a fixed demo data set. No real booking or payment is made.'}
+              </small>
               {fieldError('demo_ack') && <small id="demo_ack-error" className="font-medium text-[#8f2632]">{fieldError('demo_ack')}</small>}
             </div>
           </div>

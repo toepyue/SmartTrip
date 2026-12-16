@@ -104,6 +104,32 @@ def demo_clock() -> datetime:
     return parse_utc(load_fixture()["meta"]["observed_at_baseline"])
 
 
+def live_clock() -> datetime:
+    """真实观测时钟（UTC now）。LIVE 适配器使用；测试可注入自定义时钟。"""
+    return datetime.now(timezone.utc)
+
+
+def live_ready() -> bool:
+    """LIVE 是否就绪：开关打开且供应商凭据齐全（缺一即回退 MOCK）。"""
+    if os.getenv("SMARTTRIP_LIVE", "").strip().lower() not in {"1", "true", "yes", "on"}:
+        return False
+    return all(
+        os.getenv(name, "")
+        for name in (
+            "IGNAV_API_KEY",
+            "HOTELBEDS_API_KEY",
+            "HOTELBEDS_API_SECRET",
+            "HOTELBEDS_CLIENT_CERT_PATH",
+            "HOTELBEDS_CLIENT_KEY_PATH",
+        )
+    )
+
+
+def llm_ready() -> bool:
+    """是否配置了可用的 DeepSeek LLM API Key。"""
+    return bool(os.getenv("DEEPSEEK_API_KEY", "").strip())
+
+
 def example_options(case: str) -> tuple[dict, datetime]:
     """返回场景的候选合集与观测时钟。"""
     examples = load_examples()
@@ -118,8 +144,12 @@ def envelope(
     source_id: str,
     category: str,
     observed_at: datetime | None = None,
+    mode: str = "MOCK",
 ) -> dict[str, str]:
-    """构造带 ``source_id`` / ``observed_at`` / ``expires_at`` / ``mode`` 的元数据。"""
+    """构造带 ``source_id`` / ``observed_at`` / ``expires_at`` / ``mode`` 的元数据。
+
+    LIVE 适配器传 ``mode="LIVE"``；其余行为与 MOCK 完全一致（TTL 同 BR-05）。
+    """
     if category not in _TTL_BY_CATEGORY:
         raise AdapterError(f"No evidence TTL configured for category {category!r}.")
     observed = observed_at or demo_clock()
@@ -127,7 +157,7 @@ def envelope(
         "source_id": source_id,
         "observed_at": format_utc(observed),
         "expires_at": format_utc(observed + _TTL_BY_CATEGORY[category]),
-        "mode": "MOCK",
+        "mode": mode,
     }
 
 
@@ -143,6 +173,6 @@ class AdapterBase:
     def clock(self) -> datetime:
         return self._clock or demo_clock()
 
-    def evidence(self, source_id: str) -> Evidence:
-        meta = envelope(source_id, self.category, self.clock)
+    def evidence(self, source_id: str, mode: str = "MOCK") -> Evidence:
+        meta = envelope(source_id, self.category, self.clock, mode=mode)
         return Evidence(**meta)

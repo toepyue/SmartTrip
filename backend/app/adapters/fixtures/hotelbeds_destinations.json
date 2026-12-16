@@ -1,0 +1,60 @@
+{
+  "destinations": {
+    "tokyo": {
+      "code": "NRT",
+      "name": "Tokyo",
+      "countryCode": "JP"
+    },
+    "shanghai": {
+      "code": "PVG",
+      "name": "Shanghai",
+      "countryCode": "CN"
+    },
+    "beijing": {
+      "code": "PEK",
+      "name": "Beijing",
+      "countryCode": "CN"
+    },
+    "osaka": {
+      "code": "ITM",
+      "name": "Osaka",
+      "countryCode": "JP"
+    },
+    "kyoto": {
+      "code": "KIX",
+      "name": "Kyoto",
+      "countryCode": "JP"
+    },
+    "london": {
+      "code": "LON",
+      "name": "London",
+      "countryCode": "UK"
+    },
+    "new york": {
+      "code": "NYC",
+      "name": "New York",
+      "countryCode": "US"
+    },
+    "singapore": {
+      "code": "SIN",
+      "name": "Singapore",
+      "countryCode": "SG"
+    },
+    "paris": {
+      "code": "PAR",
+      "name": "Paris",
+      "countryCode": "FR"
+    },
+    "seoul": {
+      "code": "ICN",
+      "name": "Seoul",
+      "countryCode": "KR"
+    },
+    "bangkok": {
+      "code": "BKK",
+      "name": "Bangkok",
+      "countryCode": "TH"
+    }
+  },
+  "fetched_at": "2026-12-16"
+}

@@ -10,7 +10,9 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException
 
+from app.adapters.base import live_ready, llm_ready
 from app.api import auth, calculation, planning, simulation, trips, versions
+from app.api.trip_inputs import SUPPORTED_CURRENCIES
 from app.config import settings
 from app.db.database import engine, initialize_database
 
@@ -58,6 +60,15 @@ async def invalid_request(request: Request, exc: RequestValidationError):
 @app.get("/health", tags=["meta"])
 def health() -> dict[str, str]:
     return {"status": "ok", "service": "smarttrip", "version": app.version}
+
+
+@app.get("/api/v1/system/mode", tags=["meta"])
+def system_mode() -> dict:
+    return {
+        "data_mode": "LIVE" if live_ready() else "MOCK",
+        "llm_enabled": llm_ready(),
+        "supported_currencies": list(SUPPORTED_CURRENCIES),
+    }
 
 
 app.include_router(auth.router)

@@ -6,11 +6,22 @@ const CATEGORY: Record<string, string> = {
 }
 
 const FIELD_LABEL: Record<string, string> = {
-  kind: 'Transport', price: 'Price', currency: 'Currency', round_trip: 'Round trip',
+  kind: 'Transport', price: 'Price', amount: 'Price', currency: 'Currency', round_trip: 'Round trip',
   depart_utc: 'Departs', arrive_utc: 'Arrives',
+  departure_time_utc: 'Departs', arrival_time_utc: 'Arrives',
+  departure_airport: 'From airport', arrival_airport: 'To airport',
+  airline: 'Airline', flight_number: 'Flight', stops: 'Stops',
+  duration_minutes: 'Duration (min)', cabin_class: 'Cabin',
+  return_flight_number: 'Return flight', return_departure_airport: 'Return from',
+  return_arrival_airport: 'Return to', return_departure_time_utc: 'Return departs',
+  return_arrival_time_utc: 'Return arrives', return_stops: 'Return stops',
+  return_duration_minutes: 'Return duration (min)',
+  name: 'Hotel', hotel_code: 'Hotel code', room_name: 'Room', room_code: 'Room code',
+  board: 'Board', net: 'Rate per night',
   price_per_night: 'Price per night', nights: 'Nights', total: 'Total',
   commute_to_office_min: 'Commute to office (min)', local_transport_total: 'Local transport total',
-  from: 'From', to: 'To', duration_min: 'Duration (min)', rate: 'Exchange rate',
+  from: 'From', to: 'To', duration_min: 'Duration (min)', method: 'Estimation method',
+  estimated: 'Estimated', rate: 'Exchange rate', provider: 'Provider',
 }
 
 function formatInstant(utc: string, tz: string) {
@@ -52,7 +63,9 @@ export default function EvidenceDrawer({ sourceId, source, tz, onClose }: {
         No details for this source in this version. Treat the related price or time as unverified.
       </p> : <>
         <div className="flex flex-wrap gap-2">
-          <span className="rounded bg-[#fff1c2] px-2 py-0.5 text-sm font-bold text-[#5c4300]">{source.mode}</span>
+          <span className={source.mode === 'LIVE'
+            ? 'rounded bg-[#d6f5e6] px-2 py-0.5 text-sm font-bold text-[#07564c]'
+            : 'rounded bg-[#fff1c2] px-2 py-0.5 text-sm font-bold text-[#5c4300]'}>{source.mode}</span>
           <span className="rounded bg-[#e3ece9] px-2 py-0.5 text-sm font-semibold">{CATEGORY[source.category] ?? source.category}</span>
         </div>
         <dl className="grid grid-cols-[8rem_1fr] gap-x-3 gap-y-1">
@@ -62,13 +75,19 @@ export default function EvidenceDrawer({ sourceId, source, tz, onClose }: {
         <section>
           <h3 className="font-semibold">Details</h3>
           <dl className="mt-1 grid grid-cols-[8rem_1fr] gap-x-3 gap-y-1">
-            {Object.entries(source.payload).filter(([k]) => k !== 'source_id' && k !== 'note').map(([key, value]) => <div key={key} className="contents">
-              <dt className="text-[#4e615b]">{FIELD_LABEL[key] ?? key.replace(/_utc$/, '').replace(/_/g, ' ')}</dt>
-              <dd className="wrap-break-word">{formatValue(key, value, tz)}</dd>
-            </div>)}
+            {Object.entries(source.payload)
+              .filter(([k, v]) => !['source_id', 'note', 'rateKey', 'ignav_id', 'provider_observed_at'].includes(k) && v !== null && v !== undefined)
+              .map(([key, value]) => <div key={key} className="contents">
+                <dt className="text-[#4e615b]">{FIELD_LABEL[key] ?? key.replace(/_utc$/, '').replace(/_/g, ' ')}</dt>
+                <dd className="wrap-break-word">{formatValue(key, value, tz)}</dd>
+              </div>)}
           </dl>
         </section>
-        <p className="text-sm text-[#4e615b]">Times shown in {tz}. Demo data only — no real booking is possible.</p>
+        <p className="text-sm text-[#4e615b]">
+          Times shown in {tz}. {source.mode === 'LIVE'
+            ? 'Live quote snapshot — no real booking or payment is made.'
+            : 'Demo data only — no real booking is possible.'}
+        </p>
       </>}
     </div>}
   </dialog>

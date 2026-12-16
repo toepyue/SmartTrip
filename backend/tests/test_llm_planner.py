@@ -105,3 +105,53 @@ def test_run_times_out_and_returns_needs_attention():
     assert run.status == "Needs attention"
     assert run.failure_reason == "Run timed out."
     assert draft is None
+
+
+def test_deepseek_model_client_filters_hallucinated_ids_and_redacts_meeting_title():
+    import json
+    import httpx
+    from app.agent.llm_planner import DeepSeekModelClient
+    from app.services.deepseek_client import DeepSeekClient
+
+    captured: dict = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured["body"] = json.loads(request.content)
+        return httpx.Response(
+            200,
+            json={
+                "choices": [{
+                    "message": {
+                        "content": json.dumps({
+                            "transport_source_id": "FAKE-FLIGHT-999",  # hallucinated ID must be ignored
+                            "lodging_source_id": "H-09",               # valid ID
+                            "preference": "shorter commute",
+                            "rationale": "Selected H-09 for a shorter office commute.",
+                        })
+                    }
+                }],
+                "usage": {"prompt_tokens": 200, "completion_tokens": 50},
+            },
+        )
+
+    ds = DeepSeekClient(
+        api_key="test-key",
+        base_url="https://api.deepseek.test",
+        client=httpx.Client(transport=httpx.MockTransport(handler), base_url="https://api.deepseek.test"),
+    )
+    planner = LlmPlanner(client=DeepSeekModelClient(client=ds))
+    outcome = planner.plan(_confirmed_input(), _demo_options(), now=demo_now(), model_consent=True)
+
+    # Privacy check: meeting title/location redacted before sending to DeepSeek
+    sent_text = captured["body"]["messages"][1]["content"]
+    assert "Tokyo office" not in sent_text
+    assert "<redacted>" in sent_text
+
+    # Valid lodging ID accepted; hallucinated flight ID ignored so real T-12 is kept
+    assert outcome.model_calls == 1
+    assert outcome.cost_usd == "0.01"
+    assert outcome.draft.validation.status == "Valid against evidence"
+    source_ids = {s.source_id for s in outcome.draft.evidence}
+    assert "T-12" in source_ids
+    assert "H-09" in source_ids
+    assert "FAKE-FLIGHT-999" not in source_ids

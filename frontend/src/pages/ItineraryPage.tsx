@@ -1,15 +1,16 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
-import { getVersion, listVersions, MOCK_CASES } from '../api/runs'
+import { getVersion, listVersions, MOCK_CASES, replanRun, stopRun, waitForRun } from '../api/runs'
 import type { MockCase } from '../api/runs'
 import { USE_MOCK } from '../api/trips'
-import type { Version, VersionList } from '../types/smarttrip'
+import type { Run, Version, VersionList } from '../types/smarttrip'
 import ValidationBanner from '../components/ValidationBanner'
 import BudgetSummary from '../components/BudgetSummary'
 import Timeline from '../components/Timeline'
 import EvidenceDrawer from '../components/EvidenceDrawer'
 import VersionActions from '../components/VersionActions'
 import ExportLinks from '../components/ExportLinks'
+import RunProgressBar from '../components/RunProgressBar'
 import { usePageTitle } from '../lib/usePageTitle'
 
 // version_id of each mock case (from tokyoCases.json)
@@ -20,6 +21,7 @@ const MOCK_VERSION_IDS: Record<MockCase, string> = {
 }
 
 const caseButton = 'rounded-md border border-[#086053] px-3 py-1.5 font-semibold text-[#07564c] aria-pressed:bg-[#086053] aria-pressed:text-white'
+const QUICK_PREFS = ['direct flight', 'morning flight', 'shorter commute', 'near city center']
 
 export default function ItineraryPage() {
   const { id } = useParams()
@@ -31,8 +33,16 @@ export default function ItineraryPage() {
   const [openSource, setOpenSource] = useState<string | null>(null)
   const [list, setList] = useState<VersionList | null>(null)
   const [noVersions, setNoVersions] = useState(false)
+  const [replanInput, setReplanInput] = useState('')
+  const [replanRunState, setReplanRunState] = useState<Run | null>(null)
+  const [replanError, setReplanError] = useState('')
+  const [stopping, setStopping] = useState(false)
+  const pollRef = useRef<AbortController | null>(null)
   const versionId = versionParam ?? (USE_MOCK ? MOCK_VERSION_IDS[mockCase] : null)
   const activeCase = (Object.keys(MOCK_VERSION_IDS) as MockCase[]).find(c => MOCK_VERSION_IDS[c] === versionId)
+  const replanning = replanRunState?.status === 'Queued' || replanRunState?.status === 'Running'
+
+  useEffect(() => () => pollRef.current?.abort(), [])
 
   useEffect(() => {
     if (versionId) return
@@ -69,6 +79,51 @@ export default function ItineraryPage() {
     : version.version_id === acceptedId
       ? list?.versions.find(v => v.state === 'Candidate' && v.validation_status === 'Valid against evidence')
       : undefined
+
+  function toggleQuickPref(pref: string) {
+    const current = replanInput.split(/[,\n]/).map(s => s.trim()).filter(Boolean)
+    const exists = current.some(p => p.toLowerCase() === pref.toLowerCase())
+    const next = exists
+      ? current.filter(p => p.toLowerCase() !== pref.toLowerCase())
+      : [...current, pref]
+    setReplanInput(next.join(', '))
+  }
+
+  async function startReplan() {
+    if (!version || !id) return
+    const prefs = replanInput.split(/[,\n]/).map(s => s.trim()).filter(Boolean)
+    pollRef.current?.abort()
+    const controller = new AbortController()
+    pollRef.current = controller
+    setReplanError('')
+    setStopping(false)
+    try {
+      const started = await replanRun(id, version.version_id, prefs)
+      setReplanRunState(started)
+      const finished = await waitForRun(id, started, setReplanRunState, controller.signal)
+      if (finished.version_id) {
+        setSearchParams({ version: finished.version_id })
+        setReplanRunState(null)
+      }
+    } catch (e) {
+      if (e instanceof DOMException && e.name === 'AbortError') return
+      setReplanError(e instanceof Error ? e.message : 'Could not start replanning.')
+    }
+  }
+
+  async function stopReplan() {
+    if (!replanRunState || !id) return
+    setStopping(true)
+    try {
+      const stopped = await stopRun(id, replanRunState.run_id)
+      pollRef.current?.abort()
+      setReplanRunState(stopped)
+    } catch (e) {
+      setReplanError(e instanceof Error ? e.message : 'Could not stop replanning.')
+    } finally {
+      setStopping(false)
+    }
+  }
 
   usePageTitle(version ? `Version ${version.version_num} · ${version.state}` : noVersions ? 'No itinerary yet' : error ? 'Itinerary' : null)
 
@@ -114,18 +169,53 @@ export default function ItineraryPage() {
           listVersions(id ?? '').then(setList).catch(() => {})
         }} />
 
+      <section aria-labelledby="replan-heading" className="grid gap-3 rounded-xl border border-[#cddad5] bg-white p-5">
+        <h2 id="replan-heading" className="text-lg font-bold">Adjust preferences &amp; replan</h2>
+        <p className="text-sm text-[#4e615b]">
+          Generate a new candidate version based on version {version.version_num} without changing your accepted plan.
+        </p>
+        <div className="flex flex-wrap gap-2">
+          {QUICK_PREFS.map(pref => {
+            const active = replanInput.toLowerCase().includes(pref.toLowerCase())
+            return <button key={pref} type="button" aria-pressed={active} disabled={replanning}
+              onClick={() => toggleQuickPref(pref)}
+              className={`rounded-full border px-3 py-1 text-sm font-medium ${active ? 'border-[#086053] bg-[#086053] text-white' : 'border-[#71837e] text-[#07564c]'}`}>
+              {pref}
+            </button>
+          })}
+        </div>
+        <div className="flex flex-wrap gap-3">
+          <label htmlFor="replan-prefs" className="sr-only">Preferences for replanning</label>
+          <input id="replan-prefs" type="text" value={replanInput} disabled={replanning}
+            onChange={e => setReplanInput(e.target.value)}
+            placeholder="e.g. direct flight, shorter commute, morning flight"
+            className="min-w-[16rem] flex-1 rounded-md border border-[#71837e] bg-white px-3 py-2" />
+          <button type="button" onClick={startReplan} disabled={replanning}
+            className="rounded-md bg-[#086053] px-4 py-2 font-semibold text-white disabled:opacity-60">
+            {replanning ? 'Replanning…' : 'Replan'}
+          </button>
+        </div>
+        {replanError && <p role="alert" className="font-medium text-[#8f2632]">{replanError}</p>}
+        {replanRunState && <RunProgressBar run={replanRunState} onStop={stopReplan} stopping={stopping} />}
+      </section>
+
       <ExportLinks version={version} />
 
-      {version.validation.assumptions.length > 0 && <p className="text-[#4e615b]">
-        Assumptions: {version.validation.assumptions.join(' ')}
-      </p>}
+      {version.validation.assumptions.length > 0 && <div className="rounded-xl border border-[#cddad5] bg-white p-4 text-sm text-[#4e615b]">
+        <p className="font-semibold text-[#172823]">Assumptions &amp; notes</p>
+        <ul className="mt-1 list-disc pl-5">
+          {version.validation.assumptions.map((a, i) => <li key={i}>{a}</li>)}
+        </ul>
+      </div>}
 
       {version.evidence.length > 0 && <section className="rounded-xl border border-[#cddad5] bg-white p-5">
         <h2 className="text-lg font-bold">Sources</h2>
         <ul className="mt-2 flex flex-wrap gap-2">
-          {version.evidence.map(src => <li key={src.source_id}>
-            <button type="button" onClick={() => setOpenSource(src.source_id)}
-              className="rounded border border-[#71837e] px-2 py-0.5 text-sm">{src.source_id} · {src.mode}</button>
+          {version.evidence.map(src => <li key={src.source_id} className="max-w-full">
+            <button type="button" onClick={() => setOpenSource(src.source_id)} title={src.source_id}
+              className={`max-w-[16rem] truncate rounded border px-2 py-0.5 text-sm ${src.mode === 'LIVE' ? 'border-[#086053] bg-[#eef8f3] text-[#07564c]' : 'border-[#71837e]'}`}>
+              {src.source_id} · {src.mode}
+            </button>
           </li>)}
         </ul>
       </section>}
