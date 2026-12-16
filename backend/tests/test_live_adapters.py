@@ -8,17 +8,19 @@ from __future__ import annotations
 
 import hashlib
 import json
+from datetime import timedelta
 
 import httpx
 import pytest
 
 from app.adapters import travel_adapter
-from app.adapters.base import AdapterError, envelope, live_clock, load_fixture
+from app.adapters.base import AdapterError, envelope, format_utc, live_clock, load_fixture
 from app.adapters.live.destination_codes import resolve_destination_code
 from app.adapters.live.fx_live_adapter import LiveFxAdapter
 from app.adapters.live.hotelbeds_adapter import HotelbedsAdapter
 from app.adapters.live.ignav_adapter import IgnavAdapter, resolve_airport
-from app.agent.state import BudgetDefaults, DemoOptions, Transport
+from app.agent.deterministic_planner import DeterministicPlanner
+from app.agent.state import BudgetDefaults, ConfirmedInput, DemoOptions, Fx, Lodging, Transport
 
 
 def _client(handler, base_url="https://example.test"):
@@ -323,6 +325,45 @@ def test_live_ready_requires_switch_and_all_credentials(monkeypatch):
     monkeypatch.setenv("HOTELBEDS_CLIENT_CERT_PATH", "/tmp/cert.pem")
     monkeypatch.setenv("HOTELBEDS_CLIENT_KEY_PATH", "/tmp/key.pem")
     assert travel_adapter._live_ready() is True
+
+
+def test_live_evidence_not_flagged_as_future_with_real_now():
+    # LIVE 适配器用真实时钟打 observed_at；校验器用 now=None（真实时钟）时，
+    # 不应再误报“观测时间在未来”（回归：曾统一用 demo_clock 做 now）。
+    observed = live_clock()
+    transport = Transport.model_validate({
+        **envelope("igv-1", "transport", observed, mode="LIVE"),
+        "price": "320.50", "currency": "USD",
+        "depart_utc": "2026-12-20T01:00:00Z", "arrive_utc": "2026-12-20T04:20:00Z",
+    })
+    lodging = Lodging.model_validate({
+        **envelope("H-LIVE", "lodging", observed, mode="LIVE"),
+        "price_per_night": "96.80", "nights": 2, "total": "193.60", "currency": "EUR",
+    })
+    fx = [
+        Fx.model_validate({**envelope("FX-BASE", "fx", observed, mode="LIVE"),
+                           "from_": "CNY", "to": "CNY", "rate": "1"}),
+        Fx.model_validate({**envelope("FX-USD-CNY", "fx", observed, mode="LIVE"),
+                           "from_": "USD", "to": "CNY", "rate": "6.698372"}),
+        Fx.model_validate({**envelope("FX-EUR-CNY", "fx", observed, mode="LIVE"),
+                           "from_": "EUR", "to": "CNY", "rate": "7.189589"}),
+    ]
+    options = DemoOptions(
+        transport=[transport], lodging=[lodging], routes=[], fx_rates=fx,
+        budget_defaults=BudgetDefaults(
+            meals={"amount": "600.00", "currency": "CNY"},
+            contingency={"amount": "300.00", "currency": "CNY"},
+        ),
+    )
+    confirmed = ConfirmedInput(
+        trip_id="t", input_version_id="v", version_num=1, status="confirmed",
+        origin="Shanghai", destination="Tokyo",
+        start_date="2026-12-20", end_date="2026-12-22", timezone="Asia/Tokyo",
+        budget_amount="5000", currency="CNY", fixed_events=[], preferences=[],
+    )
+    outcome = DeterministicPlanner().plan(confirmed, options, now=None)
+    reasons = outcome.draft.validation.reasons
+    assert not any("observed after the current time" in r for r in reasons), reasons
 
 
 def test_live_ready_requires_mtls_cert(monkeypatch):

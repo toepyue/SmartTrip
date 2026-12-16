@@ -18,7 +18,7 @@ from pydantic import BaseModel, ConfigDict
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.adapters.base import AdapterError, demo_clock
+from app.adapters.base import AdapterError, demo_clock, live_ready
 from app.adapters.travel_adapter import load_demo_options
 from app.agent.orchestrator import AgentOrchestrator
 from app.agent.state import ConfirmedInput, DemoOptions, Run
@@ -231,7 +231,7 @@ def _execute_run(
                 trip_id=trip_id,
                 input_version_id=confirmed.input_version_id,
                 confirmed=confirmed,
-                now=demo_clock(),
+                now=None if live_ready() else demo_clock(),
                 run_id=run_id,
                 preferences=preferences,
                 model_consent=model_consent,

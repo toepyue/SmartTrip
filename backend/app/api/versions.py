@@ -14,7 +14,7 @@ from typing import Annotated, Any, Literal
 from fastapi import APIRouter, Depends, Header, Query, Response
 from pydantic import BaseModel, ConfigDict
 
-from app.adapters.base import demo_clock
+from app.adapters.base import demo_clock, live_clock, live_ready
 from app.api.deps import CurrentUser, DB
 from app.db.repository import get_version, require_owned_trip
 from app.services.export_service import render_html, render_ics
@@ -24,7 +24,8 @@ router = APIRouter(prefix="/api/v1/trips/{trip_id}/versions", tags=["versions"])
 
 
 def get_clock() -> datetime:
-    return demo_clock()
+    # LIVE 用真实时钟（accept 发生在观测之后，无时序问题）；MOCK 用受控演示时钟。
+    return live_clock() if live_ready() else demo_clock()
 
 
 Clock = Annotated[datetime, Depends(get_clock)]

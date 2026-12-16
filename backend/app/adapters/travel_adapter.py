@@ -10,7 +10,6 @@
 from __future__ import annotations
 
 import logging
-import os
 
 from app.adapters.base import (
     AdapterBase,
@@ -19,6 +18,7 @@ from app.adapters.base import (
     demo_clock,
     envelope,
     example_options,
+    live_ready,
     load_fixture,
 )
 from app.adapters.live.destination_codes import resolve_destination_code
@@ -124,23 +124,8 @@ def _options_from_case(case: str) -> DemoOptions:
 
 
 def _live_ready() -> bool:
-    """LIVE 是否可启用：开关打开且供应商凭据齐全（缺一即回退 MOCK）。
-
-    运行时读取环境变量（与 ``SMARTTRIP_DEMO_CASE`` 同一模式），便于测试注入与
-    运行期切换；``settings`` 仍持有同名默认值供其它模块使用。
-    """
-    if os.getenv("SMARTTRIP_LIVE", "").strip().lower() not in {"1", "true", "yes", "on"}:
-        return False
-    return all(
-        os.getenv(name, "")
-        for name in (
-            "IGNAV_API_KEY",
-            "HOTELBEDS_API_KEY",
-            "HOTELBEDS_API_SECRET",
-            "HOTELBEDS_CLIENT_CERT_PATH",
-            "HOTELBEDS_CLIENT_KEY_PATH",
-        )
-    )
+    """LIVE 是否可启用：开关打开且供应商凭据齐全（缺一即回退 MOCK）。"""
+    return live_ready()
 
 
 def _load_live_options(

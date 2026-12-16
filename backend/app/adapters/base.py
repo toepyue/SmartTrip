@@ -109,6 +109,22 @@ def live_clock() -> datetime:
     return datetime.now(timezone.utc)
 
 
+def live_ready() -> bool:
+    """LIVE 是否就绪：开关打开且供应商凭据齐全（缺一即回退 MOCK）。"""
+    if os.getenv("SMARTTRIP_LIVE", "").strip().lower() not in {"1", "true", "yes", "on"}:
+        return False
+    return all(
+        os.getenv(name, "")
+        for name in (
+            "IGNAV_API_KEY",
+            "HOTELBEDS_API_KEY",
+            "HOTELBEDS_API_SECRET",
+            "HOTELBEDS_CLIENT_CERT_PATH",
+            "HOTELBEDS_CLIENT_KEY_PATH",
+        )
+    )
+
+
 def example_options(case: str) -> tuple[dict, datetime]:
     """返回场景的候选合集与观测时钟。"""
     examples = load_examples()
