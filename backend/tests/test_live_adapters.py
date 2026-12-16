@@ -256,6 +256,24 @@ def test_hotelbeds_http_error_raises_adapter_error():
         adapter.search_hotels("NRT", "2026-12-20", "2026-12-22")
 
 
+def test_hotelbeds_resolve_cert_path_supports_backend_relative(tmp_path, monkeypatch):
+    from app.adapters.live import hotelbeds_adapter
+
+    backend_dir = tmp_path / "backend"
+    cert = backend_dir / "secrets" / "client.crt"
+    cert.parent.mkdir(parents=True)
+    cert.write_text("dummy")
+
+    other_cwd = tmp_path / "elsewhere"
+    other_cwd.mkdir()
+    monkeypatch.chdir(other_cwd)
+    monkeypatch.setattr(hotelbeds_adapter, "_BACKEND_DIR", backend_dir)
+
+    assert hotelbeds_adapter._resolve_cert_path("secrets/client.crt") == str(cert)
+    assert hotelbeds_adapter._resolve_cert_path(str(cert)) == str(cert)
+    assert hotelbeds_adapter._resolve_cert_path("") == ""
+
+
 # ---- Hotelbeds 目的地码映射 ----
 
 def test_destination_code_resolution():
