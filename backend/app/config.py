@@ -71,7 +71,9 @@ class Settings:
     deepseek_model: str = field(
         default_factory=lambda: os.getenv("DEEPSEEK_MODEL", "deepseek-chat")
     )
-    llm_timeout_seconds: int = 20
+    llm_timeout_seconds: int = field(
+        default_factory=lambda: int(os.getenv("LLM_TIMEOUT_SECONDS", "45"))
+    )
 
     # ---- 免费开源路线估算（OSM Nominatim + OSRM）----
     nominatim_base_url: str = field(

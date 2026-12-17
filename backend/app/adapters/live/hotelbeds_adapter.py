@@ -175,10 +175,23 @@ class HotelbedsAdapter:
         )
         source_id = str(rate.get("rateKey") or hotel.get("code") or room.get("code"))
 
+        lat_val: float | None = None
+        lon_val: float | None = None
+        try:
+            if hotel.get("latitude") is not None and hotel.get("longitude") is not None:
+                lat_val = float(hotel["latitude"])
+                lon_val = float(hotel["longitude"])
+        except (TypeError, ValueError):
+            lat_val = lon_val = None
+        zone_name = str(hotel.get("zoneName") or "").strip() or None
+
         meta = envelope(source_id, "lodging", observed, mode="LIVE")
         raw = {
             "hotel_code": hotel.get("code"),
             "name": hotel.get("name"),
+            "zone_name": zone_name,
+            "latitude": lat_val,
+            "longitude": lon_val,
             "room_code": room.get("code"),
             "room_name": room.get("name"),
             "rateKey": rate.get("rateKey"),
@@ -196,6 +209,9 @@ class HotelbedsAdapter:
                 "name": hotel.get("name"),
                 "hotel_code": str(hotel["code"]) if hotel.get("code") is not None else None,
                 "room_type": room.get("name") or room.get("code"),
+                "latitude": lat_val,
+                "longitude": lon_val,
+                "zone_name": zone_name,
                 "raw": raw,
             }
         )

@@ -80,6 +80,8 @@ class PlanOutcome:
     repair_attempts: int
     model_calls: int = 0
     cost_usd: str = "0.00"
+    selected_transport: Transport | None = None
+    selected_lodging: Lodging | None = None
 
 
 def _decimal(value: str | None) -> Decimal | None:
@@ -195,7 +197,12 @@ class DeterministicPlanner:
                 confirmed, options, transport, lodging, now, extra_assumptions=extra_assumptions
             )
 
-        return PlanOutcome(draft=draft, repair_attempts=repair_attempts)
+        return PlanOutcome(
+            draft=draft,
+            repair_attempts=repair_attempts,
+            selected_transport=transport,
+            selected_lodging=lodging,
+        )
 
     # ---- 约束感知候选排序 ----
 
@@ -265,7 +272,10 @@ class DeterministicPlanner:
         priced = [l for l in lodgings if _decimal(l.total) is not None]
         if not priced:
             return []
-        shorter = any(
+        prefer_cheapest = _pref_has(
+            preferences, "lower hotel tier", "budget hotel", "cheaper hotel", "cheapest hotel"
+        )
+        shorter = not prefer_cheapest and any(
             SHORTER_COMMUTE_PREFERENCE.casefold() in p.casefold() for p in (preferences or [])
         )
 
@@ -275,6 +285,8 @@ class DeterministicPlanner:
                 l.commute_to_office_min if l.commute_to_office_min is not None else 10**9
             )
             price_val = _decimal(l.total) or Decimal("999999999")
+            if prefer_cheapest:
+                return (price_val, commute_score, pref_score)
             if shorter:
                 return (commute_score, pref_score, price_val)
             return (pref_score, price_val)
@@ -308,7 +320,8 @@ class DeterministicPlanner:
         )
 
         assumptions = self._build_assumptions(
-            live, budget_assumptions, arrival, hop_routes, extra_assumptions
+            live, budget_assumptions, arrival, hop_routes, extra_assumptions,
+            confirmed=confirmed, transport=transport,
         )
         validation = validation.model_copy(update={"assumptions": assumptions})
 
@@ -325,10 +338,26 @@ class DeterministicPlanner:
         arrival: Route | None,
         hop_routes: list[tuple[str, str, Route]],
         extra_assumptions: list[str] | None,
+        confirmed: ConfirmedInput | None = None,
+        transport: Transport | None = None,
     ) -> list[str]:
         if not live:
             return list(ASSUMPTIONS)
         out = list(budget_assumptions)
+        if confirmed is not None and transport is not None and transport.arrive_utc:
+            arr_dt = _parse_utc(transport.arrive_utc)
+            if arr_dt is not None:
+                try:
+                    tz = ZoneInfo(confirmed.timezone)
+                except (ZoneInfoNotFoundError, ValueError):
+                    tz = dt_timezone.utc
+                arr_local = arr_dt.astimezone(tz)
+                start_d = date.fromisoformat(confirmed.start_date)
+                if arr_local.date() > start_d:
+                    out.append(
+                        f"Outbound flight arrives on {arr_local.strftime('%d %b %Y')}; "
+                        "hotel check-in is adjusted to after arrival (first night held for late arrival)."
+                    )
         if arrival is not None and arrival.raw.get("estimated"):
             method = arrival.raw.get("method")
             if method == "osrm_estimate":
@@ -692,19 +721,34 @@ class DeterministicPlanner:
                     tz=confirmed.timezone,
                     locked=False,
                     evidence_ids=evidence_ids,
+                    item_type="flight",
+                    location=transport.arrive_airport or confirmed.destination,
+                    source_badge="LIVE",
                 )
             )
 
-        # 2) 酒店入住
+        # 2) 酒店入住（修复跨天航班导致入住早于航班降落的缺陷）
         start_d = date.fromisoformat(confirmed.start_date)
         end_d = date.fromisoformat(confirmed.end_date)
         default_checkin = datetime(start_d.year, start_d.month, start_d.day, 15, 0, tzinfo=trip_tz).astimezone(dt_timezone.utc)
+        default_checkout = datetime(end_d.year, end_d.month, end_d.day, 10, 0, tzinfo=trip_tz).astimezone(dt_timezone.utc)
+        ret_dep_dt = _parse_utc(transport.return_depart_utc)
+        checkout_dt = default_checkout
+        if end_d > start_d and ret_dep_dt is not None:
+            if ret_dep_dt.astimezone(trip_tz).date() == end_d:
+                early_checkout = ret_dep_dt - timedelta(hours=3)
+                day_floor = datetime(end_d.year, end_d.month, end_d.day, 0, 0, tzinfo=trip_tz).astimezone(dt_timezone.utc)
+                if early_checkout < checkout_dt:
+                    checkout_dt = max(day_floor, early_checkout)
+
         arr_dt = _parse_utc(transport.arrive_utc)
         checkin_dt = default_checkin
         if arr_dt is not None:
             after_arrival = arr_dt + timedelta(minutes=60)
-            if after_arrival.astimezone(trip_tz).date() == start_d and after_arrival > default_checkin:
+            if after_arrival > default_checkin:
                 checkin_dt = after_arrival
+            if end_d > start_d and checkin_dt >= checkout_dt:
+                checkin_dt = max(arr_dt, checkout_dt - timedelta(minutes=30))
         hotel_name = lodging.name or f"Hotel {lodging.source_id}"
         room_bits = [b for b in (lodging.room_type, f"{lodging.nights} night{'s' if lodging.nights != 1 else ''}") if b]
         items.append(
@@ -716,6 +760,9 @@ class DeterministicPlanner:
                 tz=confirmed.timezone,
                 locked=False,
                 evidence_ids=[lodging.source_id],
+                item_type="lodging",
+                location=hotel_name,
+                source_badge="LIVE",
             )
         )
 
@@ -729,13 +776,15 @@ class DeterministicPlanner:
                 tz=fe.tz,
                 locked=fe.locked,
                 evidence_ids=[],
+                item_type="fixed_event",
+                location=fe.location,
+                source_badge="USER",
             )
             for fe in confirmed.fixed_events
         )
 
         # 4) 酒店退房（多日行程）
         if end_d > start_d:
-            checkout_dt = datetime(end_d.year, end_d.month, end_d.day, 10, 0, tzinfo=trip_tz).astimezone(dt_timezone.utc)
             items.append(
                 VersionItem(
                     item_id="hotel_checkout",
@@ -745,6 +794,9 @@ class DeterministicPlanner:
                     tz=confirmed.timezone,
                     locked=False,
                     evidence_ids=[lodging.source_id],
+                    item_type="lodging",
+                    location=hotel_name,
+                    source_badge="LIVE",
                 )
             )
 
@@ -766,7 +818,6 @@ class DeterministicPlanner:
             ret_details = ", ".join(p for p in (ret_route, ret_stops) if p)
             ret_end = transport.return_arrive_utc or transport.return_depart_utc
             # 若返程跨天，仅以起飞点展示，避免显示混淆
-            ret_dep_dt = _parse_utc(transport.return_depart_utc)
             ret_arr_dt = _parse_utc(ret_end)
             if ret_dep_dt and ret_arr_dt and ret_dep_dt.astimezone(trip_tz).date() != ret_arr_dt.astimezone(trip_tz).date():
                 ret_end = transport.return_depart_utc
@@ -779,6 +830,9 @@ class DeterministicPlanner:
                     tz=confirmed.timezone,
                     locked=False,
                     evidence_ids=[transport.source_id],
+                    item_type="flight",
+                    location=transport.return_depart_airport or confirmed.destination,
+                    source_badge="LIVE",
                 )
             )
 

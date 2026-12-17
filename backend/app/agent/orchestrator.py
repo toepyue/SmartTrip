@@ -39,8 +39,11 @@ class AgentOrchestrator:
         planner: DeterministicPlanner | LlmPlanner | None = None,
         load_options: Callable[..., DemoOptions] | None = None,
         llm_client: ModelClient | None = None,
+        allow_route_network: bool = False,
     ):
-        self.planner = planner or LlmPlanner(client=llm_client)
+        self.planner = planner or LlmPlanner(
+            client=llm_client, allow_route_network=allow_route_network
+        )
         self.load_options = load_options
         self._canceled: set[str] = set()
         self._deadline: float | None = None

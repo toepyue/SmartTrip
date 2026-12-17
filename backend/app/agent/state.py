@@ -9,9 +9,9 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from typing import Literal
+from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_serializer
 
 from app.calculation.schemas import ValidateItineraryResponse
 
@@ -99,6 +99,9 @@ class Lodging(Meta):
     name: str | None = None
     hotel_code: str | None = None
     room_type: str | None = None
+    latitude: float | None = None
+    longitude: float | None = None
+    zone_name: str | None = None
 
 
 class Route(Meta):
@@ -160,8 +163,15 @@ class ConfirmedInput(BaseModel):
     preferences: list[str] = []
 
 
+VersionItemType = Literal["flight", "lodging", "fixed_event", "activity", "photo_spot", "transit"]
+SourceBadge = Literal["LIVE", "MOCK", "AI_SUGGESTED", "ESTIMATED", "USER"]
+
+
 class VersionItem(BaseModel):
-    """候选版本中的行程条目（docs/09 VersionItem）。"""
+    """候选版本中的行程条目（docs/09 VersionItem）。
+
+    新增的展示/活动/通勤字段全部可选；为 None 时不序列化，保证 MOCK 基线输出与契约样例逐字节一致。
+    """
 
     item_id: str
     title: str
@@ -170,6 +180,34 @@ class VersionItem(BaseModel):
     tz: str
     locked: bool = False
     evidence_ids: list[str] = []
+    item_type: VersionItemType | None = None
+    location: str | None = None
+    notes: str | None = None
+    source_badge: SourceBadge | None = None
+    transit_details: dict[str, Any] | None = None
+
+    @model_serializer(mode="plain")
+    def _serialize(self) -> dict[str, Any]:
+        out: dict[str, Any] = {
+            "item_id": self.item_id,
+            "title": self.title,
+            "start_utc": self.start_utc,
+            "end_utc": self.end_utc,
+            "tz": self.tz,
+            "locked": self.locked,
+            "evidence_ids": list(self.evidence_ids),
+        }
+        if self.item_type is not None:
+            out["item_type"] = self.item_type
+        if self.location is not None:
+            out["location"] = self.location
+        if self.notes is not None:
+            out["notes"] = self.notes
+        if self.source_badge is not None:
+            out["source_badge"] = self.source_badge
+        if self.transit_details is not None:
+            out["transit_details"] = self.transit_details
+        return out
 
 
 class Source(Meta):

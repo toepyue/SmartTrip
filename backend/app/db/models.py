@@ -145,3 +145,21 @@ class AuditLog(Base):
     event_type: Mapped[str]
     metadata_json: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+
+class AgentSession(Base):
+    """Persistent conversational state for the Proactive Agent workflow (Slide 5)."""
+
+    __tablename__ = "agent_sessions"
+
+    id: Mapped[str] = mapped_column(primary_key=True, default=lambda: str(uuid4()))
+    owner_user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    trip_id: Mapped[str | None] = mapped_column(ForeignKey("trips.id", ondelete="SET NULL"), index=True)
+    language: Mapped[str] = mapped_column(default="zh")
+    stage: Mapped[str] = mapped_column(default="collecting")
+    model_consent: Mapped[bool] = mapped_column(default=True)
+    draft_json: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    messages_json: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
+    last_version_id: Mapped[str | None]
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(server_default=func.now(), onupdate=func.now())
