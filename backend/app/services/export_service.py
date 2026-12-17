@@ -42,9 +42,19 @@ def render_html(version: dict[str, Any], trip_title: str) -> str:
         start, end = _local(item["start_utc"], item["tz"]), _local(item["end_utc"], item["tz"])
         when = start.strftime("%H:%M") if item["start_utc"] == item["end_utc"] else f"{start:%H:%M}–{end:%H:%M}"
         badge = ' <span class="badge">LOCKED</span>' if item["locked"] else ""
+        if item.get("source_badge") == "AI_SUGGESTED":
+            badge += ' <span class="badge">AI Suggested</span>'
+        elif item.get("source_badge") == "ESTIMATED":
+            badge += ' <span class="badge">Estimated</span>'
         sources = "".join(f' <span class="tag">{escape(s)}</span>' for s in item.get("evidence_ids", []))
+        detail_bits = []
+        if item.get("location") and item.get("item_type") in {"activity", "photo_spot"}:
+            detail_bits.append(escape(str(item["location"])))
+        if item.get("notes"):
+            detail_bits.append(escape(str(item["notes"])))
+        detail_html = f"<br><small>{' · '.join(detail_bits)}</small>" if detail_bits else ""
         days.setdefault(f"{start:%a, %d %b %Y}", []).append(
-            f"<li><strong>{when}</strong> {escape(item['title'])}{badge}{sources}</li>"
+            f"<li><strong>{when}</strong> {escape(item['title'])}{badge}{sources}{detail_html}</li>"
         )
     timeline = "".join(f"<h3>{day}</h3><ul>{''.join(rows)}</ul>" for day, rows in days.items()) or "<p>No items.</p>"
 
@@ -166,16 +176,21 @@ def render_ics(version: dict[str, Any], trip_title: str, now: datetime) -> str:
 
     for item in items:
         summary = item["title"] + (" [LOCKED]" if item["locked"] else "")
-        description = "\n".join([
+        desc_lines = [
             f"Plan status: {version['validation']['status']} (version {version['version_num']}, {version['state']})",
             f"Sources: {', '.join(item['evidence_ids'])} (MOCK)" if item.get("evidence_ids") else "Source: your confirmed trip input",
-            "Demo data only. Nothing has been booked.",
-        ])
+        ]
+        if item.get("notes"):
+            desc_lines.append(f"Notes: {item['notes']}")
+        desc_lines.append("Demo data only. Nothing has been booked.")
+        description = "\n".join(desc_lines)
         lines += ["BEGIN:VEVENT", f"UID:{version['version_id']}-{item['item_id']}@smarttrip.local",
                   f"DTSTAMP:{stamp}", when("DTSTART", item["start_utc"], item["tz"])]
         if item["end_utc"] != item["start_utc"]:
             lines.append(when("DTEND", item["end_utc"], item["tz"]))
-        lines += [f"SUMMARY:{_ics_text(summary)}", f"DESCRIPTION:{_ics_text(description)}",
-                  f"STATUS:{status}", "TRANSP:OPAQUE", "CATEGORIES:SmartTrip", "END:VEVENT"]
+        lines += [f"SUMMARY:{_ics_text(summary)}", f"DESCRIPTION:{_ics_text(description)}"]
+        if item.get("location"):
+            lines.append(f"LOCATION:{_ics_text(str(item['location']))}")
+        lines += [f"STATUS:{status}", "TRANSP:OPAQUE", "CATEGORIES:SmartTrip", "END:VEVENT"]
     lines.append("END:VCALENDAR")
     return "\r\n".join(_fold(line) for line in lines) + "\r\n"

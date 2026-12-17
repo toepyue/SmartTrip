@@ -11,9 +11,12 @@ from __future__ import annotations
 import json
 import logging
 from dataclasses import dataclass
+from decimal import Decimal
 from typing import Any, Protocol
 
+from app.adapters.live.route_live_adapter import LiveRouteAdapter
 from app.agent.deterministic_planner import DeterministicPlanner, PlanOutcome
+from app.agent.itinerary_enricher import enrich_live_draft
 from app.agent.state import DemoOptions
 from app.services.deepseek_client import DeepSeekClient, LlmClientError
 from app.services.privacy import may_send_to_model
@@ -92,6 +95,10 @@ class DeepSeekModelClient:
         self._owns_client = client is None
         self._client = client or DeepSeekClient()
 
+    @property
+    def raw_client(self) -> DeepSeekClient:
+        return self._client
+
     def close(self) -> None:
         if self._owns_client:
             self._client.close()
@@ -149,15 +156,20 @@ class DeepSeekModelClient:
 
 
 class LlmPlanner:
-    """有界 LLM 规划器：授权且可用时给建议，否则回退确定性规划。"""
+    """有界 LLM 规划器：授权且可用时给建议 + LIVE 行程与酒店路线增强，否则回退确定性规划。"""
 
     def __init__(
         self,
         client: ModelClient | None = None,
         deterministic: DeterministicPlanner | None = None,
+        *,
+        route_adapter: LiveRouteAdapter | None = None,
+        allow_route_network: bool = False,
     ):
         self.client = client
         self.deterministic = deterministic or DeterministicPlanner()
+        self.route_adapter = route_adapter
+        self.allow_route_network = allow_route_network
 
     @property
     def enabled(self) -> bool:
@@ -171,39 +183,77 @@ class LlmPlanner:
         preferences: list[str] | None = None,
         model_consent: bool = False,
     ) -> PlanOutcome:
-        # 未授权或未配置模型 -> 确定性降级（CLAUDE.md 确定性演示路径）。
+        is_live = any(t.mode == "LIVE" for t in options.transport) or any(
+            l.mode == "LIVE" for l in options.lodging
+        )
+        effective = list(confirmed.preferences if preferences is None else preferences)
+
+        pref_t: str | None = None
+        pref_l: str | None = None
+        extra_notes: list[str] = []
+        advisor_calls = 0
+        advisor_cost = Decimal("0.00")
+
+        # 1) 可选 LLM 候选排序建议（未授权/未配置 -> 跳过，零模型调用）
         ok, payload = may_send_to_model(self.enabled and model_consent, confirmed)
-        if not ok:
-            return self.deterministic.plan(confirmed, options, now=now, preferences=preferences)
+        if ok:
+            try:
+                suggestion = self.client.suggest(payload, options)
+                advisor_calls = 1
+                advisor_cost = Decimal(suggestion.cost_usd)
+                if suggestion.preference and suggestion.preference not in effective:
+                    effective.append(suggestion.preference)
+                # 严格白名单校验 LLM 返回的候选 ID，杜绝幻觉 ID 进入规划器。
+                valid_t_ids = {t.source_id for t in options.transport}
+                valid_l_ids = {l.source_id for l in options.lodging}
+                pref_t = suggestion.transport_source_id if suggestion.transport_source_id in valid_t_ids else None
+                pref_l = suggestion.lodging_source_id if suggestion.lodging_source_id in valid_l_ids else None
+                if suggestion.rationale:
+                    extra_notes.append(f"AI advisor note: {suggestion.rationale}")
+            except LlmClientError as exc:
+                logger.warning("LLM advisor failed (%s), falling back to deterministic ranking: %s", exc.reason, exc)
+                if is_live:
+                    extra_notes.append(
+                        f"AI option advisor was unavailable ({exc.reason}); used deterministic ranking."
+                    )
+            except Exception as exc:
+                logger.warning("LLM advisor failed, falling back to deterministic ranking: %s", exc)
+                if is_live:
+                    extra_notes.append(
+                        "AI option advisor was unavailable; used deterministic ranking."
+                    )
 
-        try:
-            suggestion = self.client.suggest(payload, options)
-        except Exception:
-            return self.deterministic.plan(confirmed, options, now=now, preferences=preferences)
-
-        effective = list(preferences or [])
-        if suggestion.preference and suggestion.preference not in effective:
-            effective.append(suggestion.preference)
-
-        # 严格白名单校验 LLM 返回的候选 ID，杜绝幻觉 ID 进入规划器。
-        valid_t_ids = {t.source_id for t in options.transport}
-        valid_l_ids = {l.source_id for l in options.lodging}
-        pref_t = suggestion.transport_source_id if suggestion.transport_source_id in valid_t_ids else None
-        pref_l = suggestion.lodging_source_id if suggestion.lodging_source_id in valid_l_ids else None
-        extra_notes = [f"AI advisor note: {suggestion.rationale}"] if suggestion.rationale else None
-
-        # 最终候选选择、组装与校验仍走确定性规划器 + Calculation API。
+        # 2) 确定性规划器选择、组装与 Calculation API 权威校验
         outcome = self.deterministic.plan(
             confirmed,
             options,
             now=now,
-            preferences=effective,
+            preferences=effective if (ok or preferences is not None) else None,
             preferred_transport_id=pref_t,
             preferred_lodging_id=pref_l,
-            extra_assumptions=extra_notes,
+            extra_assumptions=extra_notes or None,
         )
-        outcome.model_calls = 1
-        outcome.cost_usd = suggestion.cost_usd
+        outcome.model_calls = advisor_calls
+        outcome.cost_usd = format(advisor_cost, ".2f")
+
+        # 3) LIVE 模式行程增强：酒店出发地铁/通勤路线 + 每日活动/摄影点 + 偏好满足度审计（不影响 MOCK 基线）
+        if is_live and outcome.selected_transport is not None and outcome.selected_lodging is not None:
+            raw_deepseek = getattr(self.client, "raw_client", None)
+            enrichment = enrich_live_draft(
+                confirmed,
+                outcome.draft,
+                outcome.selected_transport,
+                outcome.selected_lodging,
+                preferences=effective,
+                model_consent=model_consent,
+                deepseek_client=raw_deepseek if isinstance(raw_deepseek, DeepSeekClient) else None,
+                route_adapter=self.route_adapter,
+                allow_route_network=self.allow_route_network,
+            )
+            outcome.draft = enrichment.draft
+            outcome.model_calls += enrichment.model_calls
+            outcome.cost_usd = format(advisor_cost + Decimal(enrichment.cost_usd), ".2f")
+
         return outcome
 
 

@@ -11,7 +11,7 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException
 
 from app.adapters.base import live_ready, llm_ready
-from app.api import auth, calculation, planning, simulation, trips, versions
+from app.api import agent_chat, auth, calculation, planning, simulation, trips, versions
 from app.api.trip_inputs import SUPPORTED_CURRENCIES
 from app.config import settings
 from app.db.database import engine, initialize_database
@@ -81,3 +81,4 @@ app.include_router(calculation.router)
 app.include_router(planning.router)
 app.include_router(versions.router)
 app.include_router(simulation.router)
+app.include_router(agent_chat.router)

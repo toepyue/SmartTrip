@@ -282,6 +282,6 @@ def test_database_upgrade_keeps_existing_rows(database):
         connection.exec_driver_sql("INSERT INTO trips VALUES ('existing', 'Existing trip')")
     initialize_database(database)
     initialize_database(database)
-    assert len(inspect(database).get_table_names()) == 9
+    assert len(inspect(database).get_table_names()) == 10
     with database.connect() as connection:
         assert connection.exec_driver_sql("SELECT title, raw_goal, title_is_custom FROM trips").one() == ("Existing trip", None, 0)

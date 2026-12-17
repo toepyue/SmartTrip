@@ -227,7 +227,11 @@ def _execute_run(
         trip = db.get(Trip, trip_id)
         model_consent = bool(trip and trip.model_consent)
         llm_client = DeepSeekModelClient() if (model_consent and llm_ready()) else None
-        orchestrator = AgentOrchestrator(load_options=load_demo_options, llm_client=llm_client)
+        orchestrator = AgentOrchestrator(
+            load_options=load_demo_options,
+            llm_client=llm_client,
+            allow_route_network=live_ready(),
+        )
         _orchestrators[run_id] = orchestrator
         try:
             state, draft = orchestrator.run(
