@@ -277,3 +277,51 @@ def test_ambiguous_city_needs_a_choice():
                           use_llm=False)
     assert "destination" in result.missing_fields and result.warnings
     assert extract_goal("去大阪", use_llm=False).draft.destination == "Osaka"
+
+
+def test_llm_reconciles_london_duration_and_missing_client_meeting():
+    result = extract_goal(
+        "Fly from Shanghai to London on Dec 20 for 3 days, budget 20000 CNY, "
+        "client meeting on Dec 21 10:00-11:30 at Canary Wharf.",
+        today=date(2026, 12, 18),
+        llm_client=_mock_deepseek({
+            "origin": "Shanghai", "destination": "London", "timezone": "Europe/London",
+            "start_date": "2026-12-20", "end_date": "2026-12-23",
+            "budget_amount": "20000", "currency": "CNY", "fixed_events": [], "preferences": ["none"],
+        }),
+    )
+    assert result.extractor == "llm" and result.missing_fields == []
+    assert result.draft.start_date == date(2026, 12, 20)
+    assert result.draft.end_date == date(2026, 12, 22)
+    assert result.draft.preferences == []
+    event, = result.draft.fixed_events
+    assert event.locked and event.location == "Canary Wharf"
+    assert event.start_utc.isoformat() == "2026-12-21T10:00:00+00:00"
+    assert event.end_utc.isoformat() == "2026-12-21T11:30:00+00:00"
+
+
+def test_llm_meeting_uses_explicit_end_time_and_venue_exactly_once():
+    result = extract_goal(
+        "Shanghai to London. Client meeting Dec 21 10:00-11:30 at Canary Wharf.",
+        today=date(2026, 12, 18),
+        llm_client=_mock_deepseek({
+            "destination": "London",
+            "fixed_events": [
+                {"title": "Client meeting", "date": "2026-12-21", "start_time": "10:00"},
+            ],
+        }),
+    )
+    event, = result.draft.fixed_events
+    assert event.location == "Canary Wharf"
+    assert event.end_utc.isoformat() == "2026-12-21T11:30:00+00:00"
+
+
+def test_activity_requests_and_opt_out_are_explicit_in_both_extractors():
+    for prompt in ("Please plan activities.", "Add an activity.", "每天安排活动。"):
+        assert "daily visits" in extract_goal(prompt, use_llm=False).draft.preferences
+        llm = _mock_deepseek({"preferences": ["none"]})
+        assert extract_goal(prompt, llm_client=llm).draft.preferences == ["daily visits"]
+    for prompt in ("No activities.", "Don't add any activities.", "不要安排活动。", "不需要额外景点。"):
+        assert extract_goal(prompt, use_llm=False).draft.preferences == ["no activities"]
+        llm = _mock_deepseek({"preferences": ["daily visits", "sightseeing", "direct flight"]})
+        assert extract_goal(prompt, llm_client=llm).draft.preferences == ["direct flight", "no activities"]

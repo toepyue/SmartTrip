@@ -289,6 +289,8 @@ export interface Source {
 }
 
 export interface Version {
+  start_date?: string
+  end_date?: string
   trip_id: string
   version_id: string
   base_version_id: string | null

@@ -343,3 +343,47 @@ def test_unrequested_lunch_and_sightseeing_activities_are_strictly_filtered_out(
     assert len(transit_items) >= 1
     assert transit_items[0].transit_details is not None
     assert "The Gallivant Times Square" in transit_items[0].transit_details["from_label"]
+
+
+def test_london_overnight_meeting_and_activity_without_model():
+    options = _nyc_options(live_clock())
+    flight = options.transport[0]
+    flight.arrive_airport = "LHR"
+    flight.return_depart_airport = "LHR"
+    flight.depart_utc = "2026-12-20T14:00:00Z"
+    flight.arrive_utc = "2026-12-21T06:25:00Z"
+    flight.return_depart_utc = "2026-12-23T14:15:00Z"
+    flight.return_arrive_utc = "2026-12-24T09:00:00Z"
+    hotel = options.lodging[0]
+    hotel.name = "Thistle London Heathrow Terminal 5"
+    hotel.latitude, hotel.longitude = 51.48, -0.48
+    confirmed = _nyc_confirmed([], with_met_event=False).model_copy(update={
+        "destination": "London", "timezone": "Europe/London",
+        "start_date": "2026-12-20", "end_date": "2026-12-23",
+        "fixed_events": [FixedEvent(
+            id="E-01", title="Client meeting", location="Canary Wharf",
+            start_utc="2026-12-21T10:00:00Z", end_utc="2026-12-21T11:30:00Z",
+            tz="Europe/London", locked=True,
+        )],
+    })
+    result = LlmPlanner(client=None).plan(confirmed, options, model_consent=False)
+    assert result.model_calls == 0
+    items = result.draft.items
+    assert any(i.locked and i.start_utc == "2026-12-21T10:00:00Z" and "Canary Wharf" in i.title for i in items)
+    walks = [i for i in items if i.item_type == "activity"]
+    assert {i.start_utc[:10] for i in walks} == {"2026-12-21", "2026-12-22"}
+    assert any("Canary Wharf" in i.title for i in walks)
+    for walk in walks:
+        assert walk.source_badge == "ESTIMATED" and not walk.locked and walk.location
+        assert all(it is walk or it.end_utc <= walk.start_utc or walk.end_utc <= it.start_utc for it in items)
+
+
+def test_activities_respect_explicit_refusal_and_ai_outage():
+    options = _nyc_options(live_clock())
+    planner = LlmPlanner(client=None)
+    for pref in ("no activities", "纯商务", "meetings only", "不要安排活动"):
+        draft = planner.plan(_nyc_confirmed([pref]), options, model_consent=False).draft
+        assert not any(i.item_type == "activity" for i in draft.items)
+    for pref in ("activities", "活动", "daily visits"):
+        draft = planner.plan(_nyc_confirmed([pref]), options, model_consent=True).draft
+        assert any(i.item_type == "activity" and i.source_badge == "ESTIMATED" for i in draft.items)

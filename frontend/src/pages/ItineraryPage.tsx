@@ -232,6 +232,8 @@ export default function ItineraryPage({ accountId }: { accountId: string }) {
       <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,2fr)_minmax(19rem,1fr)]">
         <Timeline
           items={version.items}
+          startDate={version.start_date}
+          endDate={version.end_date}
           ruleResults={version.validation.schedule?.rule_results ?? []}
           evidence={version.evidence}
           onOpenEvidence={setOpenSource}

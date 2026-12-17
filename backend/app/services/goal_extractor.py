@@ -71,7 +71,7 @@ Rules:
 - Timezone: infer the destination's IANA timezone (e.g. "Europe/London", "America/New_York", "Asia/Tokyo").
 - Budget: numeric string without commas or symbols (e.g. "20000.00"). Map RMB/yuan/元/人民币->CNY, $/dollars->USD, £/pounds->GBP, €/euros->EUR, yen/日元->JPY.
 - Fixed events: extract ANY dated and timed meetings ("meet"/"meeting"), museum/attraction visits, conferences, or appointments with local 24h HH:MM times (e.g. "Visit The Met Fifth Avenue on Jan 20 11:00-13:00", "have a meet at 01-20 11:00-14:00", "client meeting on Dec 21 10:00-11:30 at Canary Wharf"). If only a start time is stated (e.g. "meeting at 10am"), assume a 1-hour duration. Set location to null if no venue was mentioned.
-- Preferences: preserve ONLY the preferences the user explicitly asked for as concise phrases — e.g. "direct flight", "morning flight", "near city center", "shorter commute", "lower hotel tier", "daily visits", "2 photo spots", "photo stop each day", "subway from hotel", "check opening hours". Do NOT add "daily visits", "sightseeing", or dining preferences unless the user explicitly asked for them.
+- Preferences: preserve ONLY the preferences the user explicitly asked for as concise phrases — e.g. "direct flight", "morning flight", "near city center", "shorter commute", "lower hotel tier", "daily visits", "2 photo spots", "photo stop each day", "subway from hotel", "check opening hours". Map an explicit request for activities (活动) to "daily visits" and an explicit refusal to "no activities". Do NOT add "daily visits", "sightseeing", or dining preferences unless the user explicitly asked for them.
 - Never invent values that are not implied by the text."""
 
 
@@ -245,6 +245,10 @@ _MONTH_TOKEN_RE = (
     r"Aug(?:ust)?|Sep(?:t|tember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)"
 )
 _WEEKDAY_RE = r"(?:(?:Mon|Tue(?:s)?|Wed(?:nes)?|Thu(?:rs)?|Fri|Sat(?:ur)?|Sun)(?:day)?\.?,?\s+)?"
+_MONTH_DAY_DURATION_RE = re.compile(
+    rf"\b({_MONTH_TOKEN_RE})\s+(\d{{1,2}})(?:st|nd|rd|th)?\s+for\s+([1-7])\s+(days?|nights?)\b",
+    re.IGNORECASE,
+)
 _TIME_RANGE_RE = re.compile(
     r"(?<!\d)([01]?\d|2[0-3]):([0-5]\d)\s*(?:-|–|—|to)\s*([01]?\d|2[0-3]):([0-5]\d)(?!\d)",
     re.IGNORECASE,
@@ -657,11 +661,7 @@ def _rule_extract_english(goal: str, today: date) -> dict[str, Any]:
         fields["start_date"], fields["end_date"] = iso_dates[0], iso_dates[1]
     else:
         # Try explicit "<Month Day> for N days/nights" first (avoids picking a later meeting date as end_date!)
-        m_md_dur = re.search(
-            rf"\b({_MONTH_TOKEN_RE})\s+(\d{{1,2}})(?:st|nd|rd|th)?\s+for\s+([1-7])\s+(days?|nights?)\b",
-            goal,
-            re.IGNORECASE,
-        )
+        m_md_dur = _MONTH_DAY_DURATION_RE.search(goal)
         m_md_range = re.search(
             rf"\b({_MONTH_TOKEN_RE})\s+(\d{{1,2}})(?:st|nd|rd|th)?\s*(?:to|until|-|–|—)\s*({_MONTH_TOKEN_RE})\s+(\d{{1,2}})(?:st|nd|rd|th)?\b",
             goal,
@@ -747,6 +747,55 @@ def _rule_extract_english(goal: str, today: date) -> dict[str, Any]:
     return fields
 
 
+_ACTIVITY_RE = re.compile(r"\bactivit(?:y|ies)\b|活动", re.I)
+_NO_ACTIVITIES_RE = re.compile(
+    r"\b(?:no|without|skip|avoid|do not|don't|don’t|not interested in)\b"
+    r"(?:\s+\w+){0,4}\s+(?:activit(?:y|ies)|daily visits?|sightseeing|attractions?)\b"
+    r"|(?:不要|不用|无需|不需要|不想|不安排|不加|不去)[^，。,.!?！？]{0,8}(?:活动|景点|游览)",
+    re.I,
+)
+
+
+def _apply_activity_request(goal: str, draft: TripDraft) -> None:
+    """Keep explicit requests and refusals even when the model misses a preference."""
+    if _NO_ACTIVITIES_RE.search(goal) or re.search(
+        r"\b(?:business|meetings?|flights? and hotel) only\b|纯商务|只(?:开会|安排会议|要机酒)", goal, re.I,
+    ):
+        draft.preferences = [
+            p for p in draft.preferences
+            if not re.search(r"activit(?:y|ies)|daily visits?|sightseeing|attraction|city tour|活动|景点|游览", p, re.I)
+        ]
+        draft.preferences.append("no activities")
+    elif _ACTIVITY_RE.search(goal) and "daily visits" not in draft.preferences:
+        draft.preferences.append("daily visits")
+
+
+def _extract_with_explicit_constraints(
+    goal: str, data: dict[str, Any], today: date, warnings: list[str],
+) -> TripDraft:
+    """Apply explicit trip duration and timed commitments at extraction, before review."""
+    if _MONTH_DAY_DURATION_RE.search(goal):
+        # E.g. Dec 20 for three days includes Dec 20, even with a meeting on Dec 21.
+        dates = _rule_extract_english(goal, today)
+        if dates.get("start_date") and dates.get("end_date"):
+            data = {**data, "start_date": dates["start_date"], "end_date": dates["end_date"]}
+
+    draft = _resolve_destination_choice(goal, data, warnings)
+    if draft.timezone and _TIME_RANGE_RE.search(goal):
+        timed = _extract_rule_fixed_events(goal, draft.start_date, draft.end_date, today)
+        explicit = _normalize_fixed_events(timed, draft.timezone, draft.start_date, draft.end_date, warnings)
+        for event in explicit:
+            existing = next((e for e in draft.fixed_events if e.start_utc == event.start_utc), None)
+            if existing is not None:
+                existing.end_utc = event.end_utc
+                existing.location = existing.location or event.location
+            else:
+                draft.fixed_events.append(event)
+        for i, event in enumerate(draft.fixed_events, 1):
+            event.id = f"E-{i:02d}"
+    return draft
+
+
 def _resolve_destination_choice(goal: str, data: dict[str, Any], warnings: list[str]) -> TripDraft:
     # A model may pick one alternative even though the traveller has not chosen.
     cities = {city.canonical for city in CITIES} | {
@@ -757,7 +806,10 @@ def _resolve_destination_choice(goal: str, data: dict[str, Any], warnings: list[
                  goal, re.IGNORECASE):
         data = {**data, "destination": None, "timezone": None}
         warnings.append("Multiple destinations were mentioned; please select one destination.")
-    return _validate_extracted_payload(data, warnings)
+    draft = _validate_extracted_payload(data, warnings)
+    draft.preferences = [p for p in draft.preferences if p.casefold() not in {"none", "null", "无"}]
+    _apply_activity_request(goal, draft)
+    return draft
 
 
 def extract_goal(
@@ -778,7 +830,7 @@ def extract_goal(
         try:
             user_prompt = f"Reference date (today): {ref_today.isoformat()}\nTravel request: {redacted}"
             raw_json, _ = client.chat_json(_SYSTEM_PROMPT, user_prompt)
-            draft = _resolve_destination_choice(cleaned_goal, raw_json, warnings)
+            draft = _extract_with_explicit_constraints(cleaned_goal, raw_json, ref_today, warnings)
             missing = [f for f in REQUIRED_FIELDS if getattr(draft, f) is None]
             return ExtractionResult(
                 draft=draft,

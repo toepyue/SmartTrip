@@ -129,6 +129,7 @@ function TripEditor({ storageKey, accountId }: { storageKey: string; accountId: 
   const [busy, setBusy] = useState<'extract' | 'confirm' | null>(null)
   const [formError, setFormError] = useState('')
   const [confirmed, setConfirmed] = useState<ConfirmTripResponse | null>(null)
+  const reviewedGoal = useRef('')
   const summaryRef = useRef<HTMLDivElement>(null)
   const [run, setRun] = useState<Run | null>(null)
   const [stopping, setStopping] = useState(false)
@@ -215,6 +216,7 @@ function TripEditor({ storageKey, accountId }: { storageKey: string; accountId: 
     try {
       const extracted = await extractGoal(form.rawGoal.trim(), form.modelConsent)
       if (extracted.draft.timezone) autoTzRef.current = extracted.draft.timezone
+      reviewedGoal.current = form.rawGoal.trim()
       const draft = { ...extracted.draft }
       // A short reply about returning must not replace an already confirmed departure.
       if (form.startDate && draft.start_date && !draft.end_date &&
@@ -260,6 +262,28 @@ function TripEditor({ storageKey, accountId }: { storageKey: string; accountId: 
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    // Also catch a timed commitment on a restored draft or when extraction was skipped.
+    // Never overwrite edited fields or reinsert an event removed after review.
+    const goal = form.rawGoal.trim()
+    if (!USE_MOCK && goal && goal !== reviewedGoal.current && !form.events.length
+        && /\d{1,2}:\d{2}/.test(goal)) {
+      setBusy('extract')
+      try {
+        const { draft } = await extractGoal(goal, false)
+        reviewedGoal.current = goal
+        if (draft.fixed_events.length && (!form.destination.trim()
+            || draft.destination?.toLowerCase() === form.destination.trim().toLowerCase())) {
+          const next = applyDraft(form, draft)
+          if (next.events.length) {
+            setForm(next)
+            setConfirmed(null)
+            showErrors({}, 'We found a timed event in your description. Review Fixed events below, then confirm your plan.')
+            return
+          }
+        }
+      } catch (e) { serverError(e); return }
+      finally { setBusy(null) }
+    }
     const { errors: found, request } = validateTripForm(form)
     if (!request) {
       showErrors(found)
@@ -410,6 +434,9 @@ function TripEditor({ storageKey, accountId }: { storageKey: string; accountId: 
           </div>
           {missing && <div role="status" className="grid gap-1 rounded-md bg-[#eef5f2] p-3">
             {extractInfo?.extractor === 'llm' && <p>AI filled trip details. Please review them below.</p>}
+            {form.events.map(row => <p key={row.key} className="text-sm font-semibold text-[#07564c]">
+              LOCKED · {row.date} {row.start}–{row.end} · {row.title}{row.location && ' · ' + row.location}
+            </p>)}
             {nextQuestion ? <div>
               <strong>{nextQuestion[2]}</strong>{' '}
               <a className="underline" href={'#' + nextQuestion[0]}
@@ -461,7 +488,7 @@ function TripEditor({ storageKey, accountId }: { storageKey: string; accountId: 
             </Field>
           </div>
           <div className="sm:col-span-2">
-            <Field id="preferences" label="Preferences" hint="Optional. Separate with commas, e.g. public transit, near the office.">
+            <Field id="preferences" label="Preferences" hint="Separate preferences with commas. Free time can include optional walks. Enter “no activities” to skip them.">
               <input {...describe('preferences', undefined, true)} className={input} autoComplete="off"
                 value={form.preferences} onChange={e => update('preferences', e.target.value)} />
             </Field>
@@ -549,7 +576,7 @@ function TripEditor({ storageKey, accountId }: { storageKey: string; accountId: 
           </div>
           {needsAiHint && (
             <p className="rounded-lg border border-[#e3c878] bg-[#fff9e6] p-2.5 text-xs font-medium text-[#5c4300]">
-              Tip: Tick <strong>Allow AI model assistance</strong> above to generate photo spots, daily visits, and subway line steps.
+              Tip: Tick <strong>Allow AI model assistance</strong> above for photo spots, personalized activities and subway directions. Local walks are available without AI.
             </p>
           )}
           </div>

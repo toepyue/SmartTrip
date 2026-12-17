@@ -210,7 +210,14 @@ def get_version(db: Session, user_id: str, trip_id: str, version_id: str) -> dic
             EvidenceSnapshot.trip_id == trip_id, EvidenceSnapshot.id.in_(snapshot_ids),
         ))
     }
+    # Anchor the timeline to the confirmed dates, including an overnight outbound day.
+    dates = {}
+    if any(s["mode"] == "LIVE" for s in snapshots.values()):
+        original = db.get(TripInputVersion, version.input_version_id)
+        if original and original.trip_id == trip_id:
+            dates = {"start_date": original.start_date.isoformat(), "end_date": original.end_date.isoformat()}
     return {
+        **dates,
         "trip_id": trip_id, "version_id": version.id, "input_version_id": version.input_version_id,
         "base_version_id": version.base_version_id, "version_num": version.version_num,
         "state": version.state, "validation": version.validation_report_json,

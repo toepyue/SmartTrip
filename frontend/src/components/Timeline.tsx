@@ -39,7 +39,7 @@ function typeVisual(item: VersionItem): { icon: string; dot: string; badgeText?:
     return {
       icon: '🗺️',
       dot: 'bg-[#0f766e] text-white',
-      badgeText: 'AI Suggested',
+      badgeText: item.source_badge === 'AI_SUGGESTED' ? 'AI Suggested' : 'Suggested walk',
       badgeClass: 'bg-[#e6f6f2] text-[#0b5c54] border border-[#b5e4d8]',
     }
   }
@@ -56,11 +56,15 @@ function typeVisual(item: VersionItem): { icon: string; dot: string; badgeText?:
 
 export default function Timeline({
   items,
+  startDate,
+  endDate,
   ruleResults,
   evidence = [],
   onOpenEvidence,
 }: {
   items: VersionItem[]
+  startDate?: string
+  endDate?: string
   ruleResults: RuleResult[]
   evidence?: Source[]
   onOpenEvidence: (sourceId: string) => void
@@ -82,6 +86,17 @@ export default function Timeline({
     days.set(day, [...(days.get(day) ?? []), item])
   }
 
+  // Include calendar days without items. Iterate date labels in UTC to avoid DST shifts.
+  const first = startDate ?? days.keys().next().value
+  const last = endDate ?? [...days.keys()][days.size - 1]
+  if (first && last) {
+    const cursor = new Date(first + 'T00:00:00Z')
+    for (let n = 0; n < 7 && cursor.getTime() <= Date.parse(last + 'T00:00:00Z'); n++) {
+      const label = cursor.toISOString().slice(0, 10)
+      if (!days.has(label)) days.set(label, [])
+      cursor.setUTCDate(cursor.getUTCDate() + 1)
+    }
+  }
   const multipleZones = new Set(items.map(item => item.tz)).size > 1
   if (items.length === 0) {
     return <section className="st-card p-6">
@@ -98,7 +113,7 @@ export default function Timeline({
       </span>
     </div>
 
-    {[...days].map(([day, dayItems], dayIdx) => (
+    {[...days].sort(([a], [b]) => a.localeCompare(b)).map(([day, dayItems], dayIdx) => (
       <div key={day} className="mt-5 first:mt-4">
         <div className="mb-3 flex items-center gap-2.5">
           <span className="inline-flex h-6 items-center rounded-full bg-[#086053] px-2.5 text-xs font-bold text-white">
@@ -107,6 +122,11 @@ export default function Timeline({
           <h3 className="text-base font-bold text-[#0f3834]">{formatDay(day)}</h3>
         </div>
 
+        {dayItems.length === 0 && <p className="ml-3 border-l-2 border-[#d4e2dd] py-2 pl-5 text-sm text-[#4a5e5a]">
+          {sorted[0].item_id === 'arrival' && day < localDate(sorted[0].start_utc, sorted[0].tz)
+            ? 'Outbound travel · Arrival is scheduled for a later day.'
+            : 'No activities scheduled for this day.'}
+        </p>}
         <ol className="relative ml-3 grid gap-3 border-l-2 border-[#d4e2dd] pl-5">
           {dayItems.map(item => {
             const itemProblems = problems.get(item.item_id) ?? []
@@ -247,7 +267,7 @@ export default function Timeline({
       </div>
     ))}
     <p className="mt-5 text-xs text-[#4a5e5a]">
-      {multipleZones ? 'Times shown in each location’s local time.' : 'Times shown in local time (' + sorted[0].tz + ').'} Items labeled <strong>AI Suggested</strong> or <strong>Estimated Transit</strong> are non-booked guidance.
+      {multipleZones ? 'Times shown in each location’s local time.' : 'Times shown in local time (' + sorted[0].tz + ').'} Activities and estimated transfers are suggestions. Check opening hours and travel times. Extra costs are excluded from the budget.
     </p>
   </section>
 }

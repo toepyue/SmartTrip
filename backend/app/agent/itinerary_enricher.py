@@ -84,7 +84,7 @@ Return ONLY a JSON object with this exact shape:
 }
 
 Strict rules:
-- STRICTLY obey requested_scope. NEVER add unrequested activities, sightseeing, parks, museums, or meals!
+- Follow requested_scope. When allow_daily_visits is true, suggest one or two distinct, specific local activities on each day with room. Prefer nearby outdoor places with free access and allow travel time. Never add meals unless allow_dining is true.
 - If requested_scope.allow_daily_visits is false, DO NOT output any category="activity" items.
 - If requested_scope.allow_dining is false, DO NOT output any lunch, dinner, breakfast, cafe, or restaurant items.
 - If requested_scope.photo_each_day is true, output AT MOST 1 category="photo_spot" per distinct date that has a free window, and NO other activities unless allow_daily_visits is true.
@@ -222,6 +222,17 @@ def parse_preference_intent(preferences: list[str] | None, trip_days: int) -> Pr
     elif any(k in lower for k in ("photo spot", "photo stop", "photography")) or any(k in joined for k in ("摄影", "拍照")):
         requested_photo = 2
 
+    # Offer flexible activities by default, but respect a narrow or negative request.
+    excluded = bool(re.search(
+        r"\b(?:no|skip|without|avoid|don't add|do not add)\s+(?:extra\s+|any\s+)?"
+        r"(?:activit(?:y|ies)|sightseeing|visits|tours)\b|\b(?:business|meetings?|flights? and hotel) only\b"
+        r"|(?:不要|不需要|无需|不安排|不加|不想)(?:安排|添加)?(?:额外)?(?:活动|景点|游览)|纯商务|只(?:开会|安排会议|要机酒)",
+        lower,
+    ))
+    want_daily = not excluded and (
+        want_daily or "活动" in joined or bool(re.search(r"\bactivit(?:y|ies)\b", lower))
+        or (not requested_photo and not want_dining)
+    )
     return PreferenceIntent(
         want_photo_spots=requested_photo > 0,
         requested_photo_count=requested_photo,
@@ -266,12 +277,10 @@ def compute_free_windows(
         r_start = _parse_utc(return_item.start_utc)
         if r_start:
             depart_cutoff_utc = r_start - timedelta(minutes=180)
-    if checkout_item:
+    if checkout_item and depart_cutoff_utc is None:
         co_start = _parse_utc(checkout_item.start_utc)
-        if co_start and (depart_cutoff_utc is None or co_start < depart_cutoff_utc):
-            # Allow morning activities before checkout OR afternoon if luggage stored,
-            # but never after return flight cutoff.
-            pass
+        if co_start:
+            depart_cutoff_utc = co_start
 
     busy: list[tuple[datetime, datetime]] = []
     for item in items:
@@ -587,6 +596,118 @@ def _overlaps_any(
     return False
 
 
+# Self-guided outdoor ideas only. These are not admission quotes or verified opening hours.
+_WALKS = {
+    "london": [
+        ("Walk the South Bank from Westminster Bridge to the London Eye", "South Bank"),
+        ("Explore Covent Garden and Seven Dials", "Covent Garden"),
+        ("Follow the Thames Path from Tower Bridge to City Hall", "More London"),
+        ("Walk from Trafalgar Square to St James’s Park", "Westminster"),
+        ("Explore the lanes around Carnaby Street", "Soho"),
+        ("Walk along the Regent’s Canal towpath", "Little Venice"),
+    ],
+    "tokyo": [
+        ("Explore Asakusa and the Sumida riverside", "Asakusa"),
+        ("Walk the tree-lined avenues of Omotesando", "Omotesando"),
+        ("Explore the lanes around Shibuya Crossing", "Shibuya"),
+        ("Walk around Shinobazu Pond", "Ueno"),
+    ],
+    "new york": [
+        ("Walk the waterfront at Brooklyn Bridge Park", "DUMBO"),
+        ("Explore the streets around Washington Square", "Greenwich Village"),
+        ("Walk through Central Park to Bethesda Terrace", "Central Park"),
+        ("Explore the brownstone streets of Brooklyn Heights", "Brooklyn Heights"),
+    ],
+    "paris": [
+        ("Walk the Seine from Pont Neuf to Pont des Arts", "Île de la Cité"),
+        ("Explore the lanes around Place des Vosges", "Le Marais"),
+        ("Walk along Canal Saint-Martin", "Canal Saint-Martin"),
+    ],
+    "singapore": [
+        ("Walk the Marina Bay promenade", "Marina Bay"),
+        ("Explore the heritage streets around Haji Lane", "Kampong Glam"),
+        ("Walk along the Singapore River", "Clarke Quay"),
+    ],
+}
+
+
+def _fill_open_days(confirmed: ConfirmedInput, items: list[VersionItem], windows: list[FreeWindow]) -> int:
+    """Fill uncovered days within the same guarded windows used for model suggestions."""
+    tz = _zone(confirmed.timezone)
+    city = confirmed.destination.strip()
+    key = city.casefold()
+    key = {"伦敦": "london", "东京": "tokyo", "纽约": "new york", "巴黎": "paris",
+           "新加坡": "singapore", "lhr": "london", "lon": "london", "nyc": "new york"}.get(key, key)
+    choices = list(_WALKS.get(key, []))
+    choices += [(title, city) for title in (
+        "Explore the streets around your hotel on foot",
+        "Take an architecture walk through the city centre",
+        "Visit a nearby public square and explore the surrounding lanes",
+        "Discover a local shopping street on foot",
+        "Take a quiet walk through a neighbourhood park",
+        "Explore public art near your accommodation",
+        "Walk a new route through the local neighbourhood",
+    )]
+    covered = set()
+    meetings = {}
+    used = {item.title.casefold() for item in items}
+    for item in items:
+        start = _parse_utc(item.start_utc)
+        if start is None:
+            continue
+        day = start.astimezone(tz).date().isoformat()
+        if item.item_type in {"activity", "photo_spot"}:
+            covered.add(day)
+        elif item.locked:
+            meetings[day] = item
+
+    # Where AI already populated the itinerary, only fill days with no visit or commitment.
+    if covered:
+        covered.update(meetings)
+    count = 0
+    for day in sorted({w.day for w in windows} - covered):
+        meeting = meetings.get(day)
+        # Prefer a visit after the last appointment. Leave time to travel to/from it.
+        # Never squeeze a walk between check-out and the airport transfer.
+        for clock in ("10:30", "14:30", "16:30", "12:30", "17:30"):
+            start = _local_to_utc(day, clock, confirmed.timezone)
+            if start is None:
+                continue
+            end = start + timedelta(minutes=75)
+            if not any(w.day == day and w.start_utc + timedelta(minutes=45) <= start
+                       and end + timedelta(minutes=45) <= w.end_utc for w in windows):
+                continue
+            if _overlaps_any(start, end, items):
+                continue
+            if meeting and start < (_parse_utc(meeting.end_utc) or end):
+                continue
+            nearby = meeting and meeting.location
+            if nearby:
+                location = meeting.location
+                if key == "london" and "canary wharf" in location.casefold():
+                    title = "Walk the Canary Wharf waterfront at West India Quay"
+                else:
+                    title = f"Explore the neighbourhood around {location}"
+            else:
+                if not choices:
+                    break
+                title, location = choices.pop(0)
+            if title.casefold() in used:
+                continue
+            used.add(title.casefold())
+            items.append(VersionItem(
+                item_id=f"walk_{day}_{clock.replace(':', '')}", item_type="activity",
+                title=title, location=location, source_badge="ESTIMATED", locked=False,
+                start_utc=_format_utc(start), end_utc=_format_utc(end), tz=confirmed.timezone,
+                evidence_ids=[], notes="Optional self-guided walk. Check access and travel time before leaving.",
+            ))
+            count += 1
+            # A wholly free day gets a morning and an afternoon option.
+            if meeting or clock != "10:30":
+                break
+    return count
+
+
 def _audit_preferences(
     intent: PreferenceIntent,
     transport: Transport,
@@ -631,15 +752,7 @@ def _audit_preferences(
 
     if intent.want_daily_visits and activity_count == 0:
         unmet.append("daily_visits")
-        if not model_consent:
-            notes.append(
-                "Preference not met (daily visits): Enable AI model assistance or use SmartTrip Agent to populate daily sightseeing."
-            )
-        elif not llm_available or ai_error_reason:
-            why = f" ({ai_error_reason})" if ai_error_reason else ""
-            notes.append(
-                f"Preference not met (daily visits): AI recommendations were unavailable{why}."
-            )
+        notes.append("No suitable activity slot was found around flights, transfers and fixed events.")
 
     if intent.want_opening_hours:
         notes.append(
@@ -850,7 +963,7 @@ def enrich_live_draft(
                         is_photo = cat == "photo_spot"
                         if is_photo and not intent.want_photo_spots:
                             continue
-                        if not is_photo and not (intent.want_daily_visits or intent.want_dining):
+                        if not is_photo and not (intent.want_daily_visits or (intent.want_dining and _DINING_TITLE_RE.search(title))):
                             continue
                         if not intent.want_dining and _DINING_TITLE_RE.search(title):
                             continue
@@ -998,6 +1111,12 @@ def enrich_live_draft(
                             "Suggested spots/activities marked AI Suggested are AI recommendations "
                             "(not pre-booked; verify local venue hours and admission on site)."
                         )
+
+        if intent.want_daily_visits and _fill_open_days(confirmed, items, free_windows):
+            assumptions.append(
+                "Suggested walks use local planning rules. Check access and transport before leaving. "
+                "Optional admission and extra travel expenses are excluded from the budget."
+            )
 
         pref_notes, unmet = _audit_preferences(
             intent,
