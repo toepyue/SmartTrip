@@ -77,7 +77,7 @@ export default function App() {
         <span aria-hidden="true" className="inline-flex size-7 items-center justify-center rounded-lg bg-[#086053] text-sm text-white">✈</span>
         <span>SmartTrip</span>
       </Link>
-      <nav aria-label="Primary"><Link to="/">Trips</Link><Link to="/trips/new">New trip</Link>{!USE_MOCK && <Link to="/flights">航班对话</Link>}</nav>
+      <nav aria-label="Primary"><Link to="/">Trips</Link><Link to="/trips/new">Plan a trip</Link>{!USE_MOCK && <Link to="/flights">航班对话</Link>}</nav>
       <span className="signed-in-name">{account.username}</span>
       <button className="account-switch text-sm font-semibold" disabled={busy} onClick={logout}>Sign out</button>
     </header>
