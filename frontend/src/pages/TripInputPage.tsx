@@ -8,17 +8,18 @@ import { confirmTrip, createTrip, extractGoal, getSystemMode, setConsent, USE_MO
 import { MOCK_CASES, startRun, stopRun, waitForRun } from '../api/runs'
 import type { MockCase } from '../api/runs'
 import RunProgressBar from '../components/RunProgressBar'
+import { APPLY_DRAFT_EVENT, DEFER_TO_FORM_EVENT, openProactiveAgent } from '../lib/agentBridge'
 import { usePageTitle } from '../lib/usePageTitle'
-import type { ConfirmTripResponse, Currency, Run, SystemMode } from '../types/smarttrip'
+import type { ConfirmTripResponse, Currency, Run, SystemMode, TripDraft } from '../types/smarttrip'
 import {
   applyDraft, emptyForm, FIELD_LABEL, newEventRow, SERVER_FIELD, validateTripForm,
 } from '../lib/tripValidation'
 import type { EventRow, FieldErrors, TripForm } from '../lib/tripValidation'
 
 
-const input = 'w-full min-w-0 rounded-md border border-[#71837e] bg-white px-3 py-2 aria-[invalid=true]:border-[#8f2632] aria-[invalid=true]:border-2'
-const primary = 'rounded-md bg-[#086053] px-4 py-2.5 font-semibold text-white disabled:opacity-60'
-const secondary = 'rounded-md border border-[#086053] px-4 py-2 font-semibold text-[#07564c] disabled:opacity-60'
+const input = 'w-full min-w-0 rounded-lg border border-[#8ca09a] bg-white px-3 py-2 text-[#162a2c] transition-colors focus:border-[#086053] aria-[invalid=true]:border-[#8f2632] aria-[invalid=true]:border-2'
+const primary = 'rounded-xl bg-[#086053] px-4 py-2.5 font-bold text-white shadow-xs hover:bg-[#0a7464] disabled:opacity-60'
+const secondary = 'rounded-xl border border-[#086053] bg-white px-4 py-2 font-semibold text-[#07564c] hover:bg-[#eef6f3] disabled:opacity-60'
 const CURRENCIES: Currency[] = ['CNY', 'USD', 'EUR', 'GBP', 'JPY', 'HKD', 'SGD']
 const TIME_ZONES = [
   'Asia/Tokyo', 'Asia/Shanghai', 'Asia/Hong_Kong', 'Asia/Taipei', 'Asia/Seoul', 'Asia/Singapore',
@@ -102,6 +103,34 @@ export default function TripInputPage() {
     getSystemMode().then(m => { if (!ignore) setSysMode(m) }).catch(() => {})
     return () => { ignore = true }
   }, [])
+  useEffect(() => {
+    function onApplyDraft(e: Event) {
+      const draft = (e as CustomEvent<TripDraft>).detail
+      if (!draft) return
+      if (draft.timezone) autoTzRef.current = draft.timezone
+      setForm(f => applyDraft(f, draft, true))
+      setErrors({})
+      setFormError('')
+      setConfirmed(null)
+    }
+    function onDeferToForm(e: Event) {
+      const fieldId = (e as CustomEvent<string | null>).detail
+      if (!fieldId) return
+      requestAnimationFrame(() => {
+        const el = document.getElementById(fieldId)
+        if (el) {
+          el.scrollIntoView({ behavior: 'smooth', block: 'center' })
+          el.focus({ preventScroll: true })
+        }
+      })
+    }
+    window.addEventListener(APPLY_DRAFT_EVENT, onApplyDraft)
+    window.addEventListener(DEFER_TO_FORM_EVENT, onDeferToForm)
+    return () => {
+      window.removeEventListener(APPLY_DRAFT_EVENT, onApplyDraft)
+      window.removeEventListener(DEFER_TO_FORM_EVENT, onDeferToForm)
+    }
+  }, [])
 
   function update<K extends keyof TripForm>(key: K, value: TripForm[K]) {
     setForm(f => {
@@ -151,17 +180,69 @@ export default function TripInputPage() {
         draft.end_date = draft.start_date
         draft.start_date = null
       }
-      setForm(f => applyDraft(f, draft, true))
-      setMissing(extracted.missing_fields)
+      const nextForm = applyDraft(form, draft, true)
+      setForm(nextForm)
+      const remaining = Object.entries({
+        origin: nextForm.origin, destination: nextForm.destination,
+        start_date: nextForm.startDate, end_date: nextForm.endDate, timezone: nextForm.timezone,
+        budget_amount: nextForm.budgetAmount, currency: nextForm.currency,
+      }).filter(([, value]) => !value.trim()).map(([key]) => key)
+      setMissing(remaining)
       setExtractInfo({ extractor: extracted.extractor, warnings: extracted.warnings })
       setConfirmed(null)
+      // Proactively prompt when required fields (e.g. budget or dates) are missing!
+      if (!USE_MOCK && remaining.length > 0) {
+        const mergedDraft: Partial<TripDraft> = {
+          origin: nextForm.origin.trim() || null,
+          destination: nextForm.destination.trim() || null,
+          start_date: nextForm.startDate || null,
+          end_date: nextForm.endDate || null,
+          timezone: nextForm.timezone.trim() || null,
+          budget_amount: nextForm.budgetAmount.replace(/,/g, '').trim() || null,
+          currency: nextForm.currency || null,
+          preferences: nextForm.preferences.split(/[,\n]/).map(s => s.trim()).filter(Boolean),
+          fixed_events: extracted.draft.fixed_events,
+        }
+        openProactiveAgent({
+          tripId,
+          initialDraft: mergedDraft,
+          language: /[\u4e00-\u9fff]/.test(form.rawGoal) ? 'zh' : 'zh',
+          modelConsent: form.modelConsent,
+          mode: 'collect_missing',
+          firstMissingField: remaining[0],
+        })
+      }
     } catch (e) { serverError(e) } finally { setBusy(null) }
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const { errors: found, request } = validateTripForm(form)
-    if (!request) { showErrors(found); return }
+    if (!request) {
+      showErrors(found)
+      const missingTripFields = ['origin', 'destination', 'start_date', 'end_date', 'budget_amount', 'currency']
+        .filter(k => Boolean(found[k]))
+      if (!USE_MOCK && missingTripFields.length > 0) {
+        openProactiveAgent({
+          tripId,
+          initialDraft: {
+            origin: form.origin.trim() || null,
+            destination: form.destination.trim() || null,
+            start_date: form.startDate || null,
+            end_date: form.endDate || null,
+            timezone: form.timezone.trim() || null,
+            budget_amount: form.budgetAmount.replace(/,/g, '').trim() || null,
+            currency: form.currency || null,
+            preferences: form.preferences.split(/[,\n]/).map(s => s.trim()).filter(Boolean),
+          },
+          language: 'zh',
+          modelConsent: form.modelConsent,
+          mode: 'collect_missing',
+          firstMissingField: missingTripFields[0],
+        })
+      }
+      return
+    }
     setBusy('confirm'); setErrors({}); setFormError('')
     try {
       const id = tripId ?? (await createTrip({ raw_goal: form.rawGoal.trim() || null, draft: request })).trip_id
@@ -226,21 +307,25 @@ export default function TripInputPage() {
     ['currency', form.currency, '预算使用哪种货币？'],
   ]
   const nextQuestion = questions.find(([, value]) => !value.trim())
+  const needsAiHint = !form.modelConsent && Boolean(sysMode?.llm_enabled)
+    && /photo|摄影|拍照|daily visit|sightseeing|景点|subway|地铁/i.test(`${form.rawGoal} ${form.preferences}`)
 
   usePageTitle('Plan a trip')
 
   return <section className="mx-auto max-w-6xl">
-    <div className="flex flex-wrap items-center gap-3">
-      <h1>Plan a trip</h1>
-      {isLive
-        ? <span className="rounded bg-[#d6f5e6] px-2 py-0.5 text-sm font-bold text-[#07564c]">LIVE</span>
-        : (USE_MOCK || sysMode?.data_mode === 'MOCK') && <span className="rounded bg-[#fff1c2] px-2 py-0.5 text-sm font-bold text-[#5c4300]">MOCK</span>}
-      {sysMode?.llm_enabled && <span className="rounded bg-[#e3ece9] px-2 py-0.5 text-sm font-semibold text-[#07564c]">AI configured</span>}
+    <div>
+      <div className="flex flex-wrap items-center gap-2.5">
+        <h1>Plan a trip</h1>
+        {isLive
+          ? <span className="rounded-md bg-[#d6f5e6] px-2.5 py-0.5 text-xs font-bold text-[#07564c]">LIVE</span>
+          : (USE_MOCK || sysMode?.data_mode === 'MOCK') && <span className="rounded-md bg-[#fff1c2] px-2.5 py-0.5 text-xs font-bold text-[#5c4300]">MOCK</span>}
+        {sysMode?.llm_enabled && <span className="rounded-md bg-[#e3ece9] px-2.5 py-0.5 text-xs font-semibold text-[#07564c]">AI configured</span>}
+      </div>
+      <p className="mt-1 text-sm text-[#4a5e5a]">One traveller, one destination, 1–7 days. Nothing is booked or charged.</p>
     </div>
-    <p className="mt-1 text-[#4e615b]">One traveller, one destination, 1–7 days. Nothing is booked or charged.</p>
 
     {(errorList.length > 0 || formError) && (
-      <div ref={summaryRef} tabIndex={-1} role="alert" className="mt-4 rounded-md border-2 border-[#8f2632] bg-[#fdf1f2] p-4">
+      <div ref={summaryRef} tabIndex={-1} role="alert" className="mt-4 rounded-xl border-2 border-[#8f2632] bg-[#fdf1f2] p-4">
         <p className="font-semibold text-[#8f2632]">{formError || 'Please fix the following before continuing:'}</p>
         {errorList.length > 0 && <ul className="mt-2 list-disc pl-5">
           {errorList.map(([key, message]) => <li key={key}>
@@ -250,14 +335,14 @@ export default function TripInputPage() {
       </div>
     )}
 
-    <form noValidate onSubmit={submit} className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(18rem,1fr)]">
+    <form noValidate onSubmit={submit} className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(19rem,1fr)]">
       <div className="grid gap-6">
         {/* 1. 自然语言目标 */}
-        <fieldset className="rounded-xl border border-[#cddad5] bg-white p-5">
-          <legend className="float-left mb-4 w-full text-lg font-semibold">Describe your trip</legend>
+        <fieldset className="st-card p-6">
+          <legend className="float-left mb-4 w-full text-lg font-bold text-[#112426]">Describe your trip</legend>
           <div className="clear-left grid gap-3">
           <Field id="raw_goal" label="Travel goal" error={fieldError('raw_goal')}
-            hint="Optional. Example: Fly from Shanghai to London on Dec 20 for 3 days, budget 20000 CNY, client meeting on Dec 21 10:00-11:30 at Canary Wharf.">
+            hint="Optional. English or Chinese. Example: Fly from Shanghai to London on Dec 20 for 3 days, budget 20000 CNY, client meeting on Dec 21 10:00-11:30 at Canary Wharf.">
             <textarea {...describe('raw_goal', fieldError('raw_goal'), true)} rows={3} className={input}
               value={form.rawGoal} onChange={e => update('rawGoal', e.target.value)} />
           </Field>
@@ -267,6 +352,7 @@ export default function TripInputPage() {
             </button>
           </div>
           {missing && <div role="status" className="grid gap-1 rounded-md bg-[#eef5f2] p-3">
+            {extractInfo?.extractor === 'llm' && <p>AI filled trip details. Please review them below.</p>}
             {nextQuestion ? <div>
               <strong>{nextQuestion[2]}</strong>{' '}
               <a className="underline" href={'#' + nextQuestion[0]}
@@ -280,8 +366,8 @@ export default function TripInputPage() {
         </fieldset>
 
         {/* 2. 结构化字段 */}
-        <fieldset className="rounded-xl border border-[#cddad5] bg-white p-5">
-          <legend className="float-left mb-4 w-full text-lg font-semibold">Trip details</legend>
+        <fieldset className="st-card p-6">
+          <legend className="float-left mb-4 w-full text-lg font-bold text-[#112426]">Trip details</legend>
           <div className="clear-left grid gap-4 sm:grid-cols-2">
               <Field id="origin" label="From" error={fieldError('origin')}>
             <input {...describe('origin', fieldError('origin'))} className={input} autoComplete="off"
@@ -327,8 +413,8 @@ export default function TripInputPage() {
         </fieldset>
 
         {/* 3. 固定日程（硬约束，规划时不会被移动） */}
-        <fieldset className="rounded-xl border border-[#cddad5] bg-white p-5">
-          <legend className="float-left mb-4 w-full text-lg font-semibold">Fixed events</legend>
+        <fieldset className="st-card p-6">
+          <legend className="float-left mb-4 w-full text-lg font-bold text-[#112426]">Fixed events</legend>
           <div className="clear-left grid gap-4">
           <p className="text-[#4e615b]">Meetings that cannot move. Times are local to the trip's time zone
             {form.timezone.trim() ? ` (${form.timezone.trim()})` : ''}. Each one is <strong>LOCKED</strong> during planning.</p>
@@ -378,8 +464,8 @@ export default function TripInputPage() {
 
       {/* 4. 右侧：授权与确认 */}
       <aside className="grid content-start gap-4">
-        <fieldset className="rounded-xl border border-[#cddad5] bg-white p-5">
-          <legend className="float-left mb-4 w-full text-lg font-semibold">Data and permissions</legend>
+        <fieldset className="st-card p-6">
+          <legend className="float-left mb-4 w-full text-lg font-bold text-[#112426]">Data and permissions</legend>
           <div className="clear-left grid gap-4">
           <div className="flex gap-3">
             <input {...describe('demo_ack', fieldError('demo_ack'), true)} type="checkbox" className="mt-1 size-5 shrink-0"
@@ -401,9 +487,14 @@ export default function TripInputPage() {
               checked={form.modelConsent} onChange={e => update('modelConsent', e.target.checked)} />
             <div className="grid gap-1">
               <label htmlFor="model_consent" className="font-semibold">Allow AI model assistance (optional)</label>
-              <small id="model_consent-hint" className="text-[#4e615b]">Allow DeepSeek to read your trip description and help select options. Avoid entering private details. Otherwise local rules are used.</small>
+              <small id="model_consent-hint" className="text-[#4e615b]">Allow DeepSeek to read your trip description and help select options, suggest activities and explain routes. Avoid entering private details. Otherwise local rules are used.</small>
             </div>
           </div>
+          {needsAiHint && (
+            <p className="rounded-lg border border-[#e3c878] bg-[#fff9e6] p-2.5 text-xs font-medium text-[#5c4300]">
+              Tip: Tick <strong>Allow AI model assistance</strong> above to generate photo spots, daily visits, and subway line steps.
+            </p>
+          )}
           </div>
         </fieldset>
 

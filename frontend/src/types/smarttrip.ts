@@ -188,6 +188,28 @@ export interface Run {
 
 export type EvidenceCategory = 'transport' | 'lodging' | 'route' | 'weather' | 'fx' | 'calendar'
 
+export type VersionItemType = 'flight' | 'lodging' | 'fixed_event' | 'activity' | 'photo_spot' | 'transit'
+export type SourceBadge = 'LIVE' | 'MOCK' | 'AI_SUGGESTED' | 'ESTIMATED' | 'USER'
+
+export interface TransitDetails {
+  mode: string
+  from_label: string
+  to_label: string
+  departure_local: string
+  arrival_local: string
+  duration_min: number
+  buffer_min?: number
+  distance_km?: number | null
+  walk_min?: number | null
+  lines?: string[]
+  boarding_station?: string | null
+  alighting_station?: string | null
+  transfers?: number | null
+  steps?: string[]
+  estimated?: boolean
+  method?: string | null
+}
+
 export interface VersionItem {
   item_id: string
   title: string
@@ -196,6 +218,61 @@ export interface VersionItem {
   tz: string
   locked: boolean
   evidence_ids: string[]
+  item_type?: VersionItemType
+  location?: string | null
+  notes?: string | null
+  source_badge?: SourceBadge
+  transit_details?: TransitDetails | null
+}
+
+// ---- Proactive Agent (Slide 5) ----
+
+export interface AgentOption {
+  id: string
+  icon: string
+  label: string
+  kind: 'instant' | 'input_budget' | 'input_dates' | 'focus_input' | 'plan' | 'accept'
+  suggested_value?: string
+  payload?: Record<string, unknown>
+}
+
+export interface BudgetBreakdown {
+  currency: string
+  confirmed_budget: string
+  grand_total: string
+  over_by: string
+  flight_cost: string
+  lodging_cost: string
+  meals_and_contingency: string
+  remaining_for_lodging: string
+  nights: number
+}
+
+export interface AgentMessage {
+  role: 'user' | 'assistant'
+  kind: string
+  content: string
+  validation_status?: OverallStatus
+  breakdown?: BudgetBreakdown
+  missing_fields?: string[]
+  reasons?: string[]
+  unmet_notes?: string[]
+  warnings?: string[]
+  options?: AgentOption[]
+  action_id?: string
+}
+
+export interface AgentSessionState {
+  session_id: string
+  trip_id: string | null
+  language: 'zh' | 'en'
+  stage: 'collecting' | 'ready_to_plan' | 'conflict' | 'review' | 'accepted'
+  model_consent: boolean
+  draft: TripDraft
+  missing_fields: string[]
+  messages: AgentMessage[]
+  last_version_id: string | null
+  latest_version?: Version | null
 }
 
 export interface Source {

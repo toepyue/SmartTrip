@@ -45,7 +45,7 @@ def lock_owned_trip(db: Session, user_id: str, trip_id: str) -> Trip:
 
 
 def confirm_input(
-    db: Session, user_id: str, trip_id: str, fields: dict[str, Any],
+    db: Session, user_id: str, trip_id: str, fields: dict[str, Any], *, commit: bool = True,
 ) -> dict[str, Any]:
     try:
         trip = lock_owned_trip(db, user_id, trip_id)
@@ -64,7 +64,10 @@ def confirm_input(
             "trip_id": trip_id, "input_version_id": version.id,
             "version_num": version.version_num, "status": version.status,
         }
-        db.commit()
+        if commit:
+            db.commit()
+        else:
+            db.flush()
         return response
     except Exception:
         db.rollback()

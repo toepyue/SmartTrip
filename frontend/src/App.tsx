@@ -9,6 +9,7 @@ import TripInputPage from './pages/TripInputPage'
 import ItineraryPage from './pages/ItineraryPage'
 import RevisionComparePage from './pages/RevisionComparePage'
 import SimulationPage from './pages/SimulationPage'
+import ProactiveAgentModal from './components/ProactiveAgentModal'
 
 const ACCOUNT_CHANGE = 'smarttrip-account-change'
 
@@ -69,12 +70,15 @@ export default function App() {
 
   return <div key={account.id}>
     <header className="trip-header">
-      <Link to="/" className="trip-brand">SmartTrip</Link>
-      <nav><Link to="/">Trips</Link><Link to="/trips/new">New trip</Link>{!USE_MOCK && <Link to="/flights">航班对话</Link>}</nav>
+      <Link to="/" className="trip-brand">
+        <span aria-hidden="true" className="inline-flex size-7 items-center justify-center rounded-lg bg-[#086053] text-sm text-white">✈</span>
+        <span>SmartTrip</span>
+      </Link>
+      <nav aria-label="Primary"><Link to="/">Trips</Link><Link to="/trips/new">New trip</Link>{!USE_MOCK && <Link to="/flights">航班对话</Link>}</nav>
       <span className="signed-in-name">{account.username}</span>
-      <button className="account-switch" disabled={busy} onClick={logout}>Sign out</button>
+      <button className="account-switch text-sm font-semibold" disabled={busy} onClick={logout}>Sign out</button>
     </header>
-    {error && <p className="account-error" role="alert">{error}</p>}
+    {error && <p className="account-error mx-[5vw] mt-3" role="alert">{error}</p>}
     <main className="trip-content">
       <Routes>
         <Route path="/" element={<TripsListPage />} />
@@ -86,5 +90,6 @@ export default function App() {
         <Route path="/trips/:id/simulate" element={<SimulationPage />} />
       </Routes>
     </main>
+    <ProactiveAgentModal />
   </div>
 }

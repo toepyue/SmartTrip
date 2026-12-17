@@ -18,6 +18,19 @@ pytest          # 跑测试
 uvicorn app.main:app --reload   # 启动，访问 http://127.0.0.1:8000/health
 ```
 
+### 开启 LIVE 真实第三方 API（可选，默认走 MOCK）
+
+未配置 `.env` 时后端默认运行在 **MOCK 演示模式**（日常开发和 `pytest` 无需任何密钥）。如需调用 DeepSeek / Ignav / Hotelbeds 真实接口：
+
+1. 将团队私下共享的 `.env` 放到 `backend/.env`（可参考 `backend/.env.example`），并确认 `SMARTTRIP_LIVE=1`。
+2. 将 Hotelbeds mTLS 客户端证书（`.crt` 或 `.pem`）和私钥（`.key`）放到 `backend/secrets/` 目录。
+3. 在 `backend/.env` 中将证书路径设为相对路径（支持从任意目录启动，Mac / Windows 通用）：
+   ```env
+   HOTELBEDS_CLIENT_CERT_PATH=secrets/hotelbeds_client.crt
+   HOTELBEDS_CLIENT_KEY_PATH=secrets/hotelbeds_client.key
+   ```
+   > `.env`、`secrets/`、`*.key`、`*.pem`、`*.crt` 均已加入 `.gitignore`，切勿强制提交到 Git。
+
 ### 前端（Vite + React + TS + Tailwind）
 
 ```bash

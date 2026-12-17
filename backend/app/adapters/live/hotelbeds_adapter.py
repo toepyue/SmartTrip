@@ -16,6 +16,7 @@ import ssl
 import time
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
+from pathlib import Path
 
 import certifi
 import httpx
@@ -25,6 +26,21 @@ from app.agent.state import Lodging
 from app.config import settings
 
 MAX_PER_CATEGORY = 3
+_BACKEND_DIR = Path(__file__).resolve().parents[3]
+
+
+def _resolve_cert_path(raw: str) -> str:
+    """解析证书/私钥路径：兼容绝对路径、~ 展开，以及相对 backend/ 或仓库根目录的路径。"""
+    if not raw:
+        return ""
+    path = Path(raw).expanduser()
+    if path.is_absolute() or path.exists():
+        return str(path)
+    for base in (_BACKEND_DIR, _BACKEND_DIR.parent):
+        candidate = base / path
+        if candidate.exists():
+            return str(candidate)
+    return str(path)
 
 
 def _amount(value) -> str:
@@ -47,8 +63,8 @@ class HotelbedsAdapter:
         self.api_key = api_key or settings.hotelbeds_api_key
         self.api_secret = api_secret or settings.hotelbeds_api_secret
         self.base_url = (base_url or settings.hotelbeds_mtls_base_url).rstrip("/")
-        self.cert_path = cert_path or settings.hotelbeds_client_cert_path
-        self.key_path = key_path or settings.hotelbeds_client_key_path
+        self.cert_path = _resolve_cert_path(cert_path or settings.hotelbeds_client_cert_path)
+        self.key_path = _resolve_cert_path(key_path or settings.hotelbeds_client_key_path)
         self.key_password = key_password or settings.hotelbeds_client_key_password
         self.clock = clock or live_clock
         self._client = client or self._build_client()
@@ -159,10 +175,23 @@ class HotelbedsAdapter:
         )
         source_id = str(rate.get("rateKey") or hotel.get("code") or room.get("code"))
 
+        lat_val: float | None = None
+        lon_val: float | None = None
+        try:
+            if hotel.get("latitude") is not None and hotel.get("longitude") is not None:
+                lat_val = float(hotel["latitude"])
+                lon_val = float(hotel["longitude"])
+        except (TypeError, ValueError):
+            lat_val = lon_val = None
+        zone_name = str(hotel.get("zoneName") or "").strip() or None
+
         meta = envelope(source_id, "lodging", observed, mode="LIVE")
         raw = {
             "hotel_code": hotel.get("code"),
             "name": hotel.get("name"),
+            "zone_name": zone_name,
+            "latitude": lat_val,
+            "longitude": lon_val,
             "room_code": room.get("code"),
             "room_name": room.get("name"),
             "rateKey": rate.get("rateKey"),
@@ -180,6 +209,9 @@ class HotelbedsAdapter:
                 "name": hotel.get("name"),
                 "hotel_code": str(hotel["code"]) if hotel.get("code") is not None else None,
                 "room_type": room.get("name") or room.get("code"),
+                "latitude": lat_val,
+                "longitude": lon_val,
+                "zone_name": zone_name,
                 "raw": raw,
             }
         )

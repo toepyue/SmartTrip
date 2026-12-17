@@ -1,23 +1,170 @@
 @import "tailwindcss";
 
-:root { font-family: system-ui, sans-serif; color: #182e35; background: #f3f6f4; }
-.account-shell { max-width: 32rem; margin: 7vh auto; padding: 1.5rem; }
-.account-brand, .trip-brand { font-size: 1.5rem; font-weight: 720; color: #07564c; }
-.account-brand { margin-bottom: 2rem; }
-.account-card { padding: clamp(1.4rem, 5vw, 2.6rem); background: white; border: 1px solid #cddad5; border-radius: 1rem; }
-h1 { font-size: 2rem; font-weight: 650; }
-.account-card p { margin: .6rem 0 1rem; }
-.account-card form { display: grid; gap: .45rem; }
-.account-card label { margin-top: .75rem; font-weight: 600; }
-.account-card input { padding: .7rem; min-width: 0; border-radius: .4rem; border: 1px solid #71837e; }
-.account-card small { color: #4e615b; }
-.account-primary { padding: .8rem; border-radius: .4rem; background: #086053; color: white; font-weight: 650; margin: 1rem 0; }
-.account-switch, .trip-content a { color: #07564c; text-decoration: underline; text-underline-offset: .2em; }
-button { cursor: pointer; }
-button:disabled { opacity: .65; cursor: wait; }
-:focus-visible { outline: 3px solid #2684c6; outline-offset: 3px; }
-.account-error { color: #8f2632; }
-.trip-header { display: flex; flex-wrap: wrap; gap: 1rem; align-items: center; padding: 1rem 5vw; background: white; border-bottom: 1px solid #cddad5; }
-.trip-header nav { display: flex; gap: 1rem; }
-.signed-in-name { margin-left: auto; overflow-wrap: anywhere; }
-.trip-content { margin: 2rem 5vw; }
+:root {
+  font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Noto Sans CJK SC", sans-serif;
+  color: #162a2c;
+  background: linear-gradient(180deg, #eef4f2 0%, #f7f9f8 38%, #f3f6f5 100%);
+  min-height: 100%;
+  -webkit-font-smoothing: antialiased;
+}
+
+body {
+  min-height: 100vh;
+  margin: 0;
+}
+
+.account-shell {
+  max-width: 30rem;
+  margin: 7vh auto;
+  padding: 1.5rem;
+}
+
+.account-brand,
+.trip-brand {
+  font-size: 1.35rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: #07564c;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.account-brand {
+  margin-bottom: 1.75rem;
+}
+
+.account-card {
+  padding: clamp(1.5rem, 5vw, 2.5rem);
+  background: white;
+  border: 1px solid #d4e0dc;
+  border-radius: 1.15rem;
+  box-shadow: 0 12px 32px -12px rgba(7, 86, 76, 0.12), 0 2px 6px rgba(16, 42, 44, 0.04);
+}
+
+h1 {
+  font-size: clamp(1.5rem, 2.5vw, 2rem);
+  font-weight: 750;
+  letter-spacing: -0.02em;
+  color: #112426;
+}
+
+.account-card p { margin: 0.6rem 0 1rem; color: #435957; }
+.account-card form { display: grid; gap: 0.45rem; }
+.account-card label { margin-top: 0.75rem; font-weight: 600; color: #162a2c; }
+.account-card input {
+  padding: 0.7rem 0.85rem;
+  min-width: 0;
+  border-radius: 0.55rem;
+  border: 1px solid #8ca09a;
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+.account-card input:focus {
+  border-color: #086053;
+  box-shadow: 0 0 0 3px rgba(8, 96, 83, 0.14);
+}
+.account-card small { color: #4a5e5a; }
+
+.account-primary {
+  padding: 0.8rem 1rem;
+  border-radius: 0.6rem;
+  background: linear-gradient(135deg, #086053 0%, #0b7a69 100%);
+  color: white;
+  font-weight: 650;
+  margin: 1rem 0;
+  box-shadow: 0 4px 12px rgba(8, 96, 83, 0.22);
+  transition: transform 120ms ease, box-shadow 150ms ease;
+}
+.account-primary:hover:not(:disabled) {
+  box-shadow: 0 6px 16px rgba(8, 96, 83, 0.3);
+}
+
+.account-switch,
+.trip-content a {
+  color: #07564c;
+  text-decoration: underline;
+  text-underline-offset: 0.22em;
+}
+
+button {
+  cursor: pointer;
+}
+button:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+:focus-visible {
+  outline: 3px solid #2684c6;
+  outline-offset: 2px;
+}
+
+.account-error {
+  color: #8f2632;
+  font-weight: 500;
+}
+
+.trip-header {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  align-items: center;
+  padding: 0.85rem 5vw;
+  background: rgba(255, 255, 255, 0.92);
+  backdrop-filter: blur(10px);
+  border-bottom: 1px solid #d4e0dc;
+  box-shadow: 0 1px 4px rgba(16, 42, 44, 0.04);
+}
+
+.trip-header nav {
+  display: flex;
+  gap: 0.35rem;
+}
+
+.trip-header nav a {
+  padding: 0.38rem 0.78rem;
+  border-radius: 0.55rem;
+  font-weight: 600;
+  font-size: 0.92rem;
+  color: #294542;
+  text-decoration: none;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.trip-header nav a:hover {
+  background: #e9f2ef;
+  color: #07564c;
+}
+
+.signed-in-name {
+  margin-left: auto;
+  overflow-wrap: anywhere;
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: #3a5250;
+  background: #edf4f1;
+  padding: 0.3rem 0.7rem;
+  border-radius: 999px;
+}
+
+.trip-content {
+  margin: 1.75rem 5vw 5.5rem;
+}
+
+.st-card {
+  background: white;
+  border: 1px solid #d4e0dc;
+  border-radius: 1rem;
+  box-shadow: 0 4px 16px -6px rgba(15, 51, 46, 0.08), 0 1px 2px rgba(15, 51, 46, 0.03);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}
