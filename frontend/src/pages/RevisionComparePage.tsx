@@ -128,6 +128,7 @@ export default function RevisionComparePage() {
   const money = (v: string | null | undefined) => v == null ? 'Unknown' : formatAmount(v, currency)
 
   return <section className="mx-auto grid max-w-5xl gap-4">
+    <Link className="font-semibold" to={`/trips/${tripId}?version=${candidate.base_version_id ?? current.version_id}`}>← Back to previous plan</Link>
     <h1>Compare versions</h1>
     <p className="text-[#4e615b]">Your accepted plan (version {current.version_num}) next to the new candidate (version {candidate.version_num}).</p>
 

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link, Route, Routes, useNavigate } from 'react-router-dom'
 import { api, ApiError, type Account } from './api/client'
+import { clearDrafts } from './lib/tripDrafts'
 import AccountPage from './pages/AccountPage'
 import TripsListPage from './pages/TripsListPage'
 import LiveFlightPage from './pages/LiveFlightPage'
@@ -28,12 +29,13 @@ export default function App() {
         .then(user => { if (!controller.signal.aborted) { setAccount(user); setError('') } })
         .catch(e => {
           if (controller.signal.aborted) return
-          if (e instanceof ApiError && e.status === 401) { setAccount(null); setError('') }
+          if (e instanceof ApiError && e.status === 401) { clearDrafts(); setAccount(null); setError('') }
           else { setAccount(undefined); setError('Could not reach SmartTrip. Check your connection and try again.') }
         })
     }
-    function changed(e: StorageEvent) { if (e.key === ACCOUNT_CHANGE) check() }
-    function ended() { pending?.abort(); setAccount(null); setError('') }
+    function changed(e: StorageEvent) { if (e.key === ACCOUNT_CHANGE) { clearDrafts(); check() } }
+    function ended() { clearDrafts(); pending?.abort(); setAccount(null); setError('') }
+    clearDrafts(true)
     check()
     window.addEventListener('storage', changed)
     window.addEventListener('smarttrip-session-ended', ended)
@@ -55,6 +57,7 @@ export default function App() {
     setBusy(true)
     try {
       await api<void>('/api/v1/auth/logout', { method: 'POST' })
+      clearDrafts()
       updateAccount(null)
       navigate('/', { replace: true })
     } catch { setError('Sign out failed. Please try again.') }
@@ -78,10 +81,11 @@ export default function App() {
     <main className="trip-content">
       <Routes>
         <Route path="/" element={<TripsListPage />} />
-        <Route path="/trips/new" element={<TripInputPage />} />
+        <Route path="/trips/new" element={<TripInputPage accountId={account.id} />} />
+        <Route path="/trips/:id/plan-again/:versionId" element={<TripInputPage accountId={account.id} />} />
         <Route path="/flights" element={<LiveFlightPage />} />
-        <Route path="/trips/demo" element={<TripInputPage />} />
-        <Route path="/trips/:id" element={<ItineraryPage />} />
+        <Route path="/trips/demo" element={<TripInputPage accountId={account.id} />} />
+        <Route path="/trips/:id" element={<ItineraryPage accountId={account.id} />} />
         <Route path="/trips/:id/compare" element={<RevisionComparePage />} />
         <Route path="/trips/:id/simulate" element={<SimulationPage />} />
       </Routes>

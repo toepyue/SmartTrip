@@ -45,6 +45,12 @@ export function renameTrip(tripId: string, body: RenameTripRequest): Promise<Tri
 
 联调时使用真实后端（`VITE_USE_MOCK=false`）。同账号创建两条 Tokyo，只改其中一条，刷新页面并重新确认输入，检查只有目标行程保留新标题。空白标题应返回 400，换账号改同一 ID 应返回 404，退出后应返回 401。
 
+**从原方案重新填写（Plan again）**
+
+`GET /api/v1/trips/{trip_id}/versions/{version_id}/input` 按方案绑定的输入版本读取，返回 `inputs/current` 同形字段及可空的 `raw_goal`。未登录返回 401，跨账号、行程与方案不匹配或版本不存在返回 404。读取不会切换当前输入版本。
+
+前端按账号、行程和方案版本保存浏览器草稿，优先恢复本机修改，没有草稿时按上述接口取回原输入，固定日程按行程时区展示。Replan 追加的偏好保存在本机。草稿在 24 小时后失效，退出登录时清理，不保存授权勾选。Plan again 提交时创建独立行程，原方案不变。New trip 从空白开始。
+
 行程录入页使用 `GET /api/v1/trips/{trip_id}/inputs/current` 恢复当前已确认的表单，响应包含确认请求的全部字段及 `trip_id`、`input_version_id`、`version_num`、`status`。尚未确认时返回 `409 INPUT_NOT_CONFIRMED`。
 
 `POST /api/v1/trips/{trip_id}/consent` 接受布尔字段 `calendar_consent` 和 `model_consent`，至少提供一个，省略的授权维持原值。响应含行程 ID、两项授权和 `busy_slots`。当前预览仅返回已确认东京行程日期内的 MOCK 忙碌块，撤销后返回空数组，手动录入的固定日程仍可查看。`DELETE /api/v1/trips/{trip_id}?confirm=true` 确认删除行程及关联记录，成功返回 204。未确认删除时返回 `400 INVALID_INPUT`。
@@ -273,6 +279,7 @@ smarttrip/
 | `GET /api/v1/trips/{id}/runs/{run_id}` | UC-12 | 轮询运行状态、调用计数、成本与进度 |
 | `POST /api/v1/trips/{id}/runs/{run_id}/stop` | UC-12 | 中止活跃运行（2 秒内停止调度新调用） |
 | `GET /api/v1/trips/{id}/versions` | UC-06 | 列出本行程版本（新到旧）与 `current_accepted_version_id` |
+| `GET /api/v1/trips/{id}/versions/{ver_id}/input` | UC-01 | 读取方案关联的已确认输入和原始旅行目标 |
 | `GET /api/v1/trips/{id}/versions/{ver_id}` | UC-06 | 查看方案明细、证据溯源与校验报告 |
 | `POST /api/v1/trips/{id}/versions/{ver_id}/accept` | UC-08 | 原子化接受版本（携带 `base_version_id` 与 `Idempotency-Key`） |
 | `POST /api/v1/trips/{id}/versions/{ver_id}/reject` | UC-08 | 标记候选版本为已拒绝，保持当前已接受版本不变 |

@@ -53,6 +53,26 @@ def test_owner_reads_version_matching_example(database, tokyo_examples, monkeypa
     assert [s["source_id"] for s in body["evidence"]] == [s["source_id"] for s in expected["evidence"]]
 
 
+def test_plan_again_uses_original_input(database, tokyo_examples):
+    with TestClient(main.app) as client:
+        _register(client, "PlanAgainOwner")
+        trip_id, version_id = _generate(client, tokyo_examples)
+        root = f"/api/v1/trips/{trip_id}"
+        path = f"{root}/versions/{version_id}/input"
+        original = client.get(f"{root}/inputs/current").raise_for_status().json()
+        changed = {**tokyo_examples["confirm_request"], "budget_amount": "9900.00", "fixed_events": []}
+        client.post(f"{root}/inputs/confirm", json=changed).raise_for_status()
+        assert client.get(path).raise_for_status().json() == {
+            **original, "raw_goal": tokyo_examples["create_request"]["raw_goal"],
+        }
+        assert client.get(f"{root}/inputs/current").json()["budget_amount"] == "9900.00"
+        assert client.get(f"{root}/versions/missing/input").status_code == 404
+        client.post("/api/v1/auth/logout").raise_for_status()
+        assert client.get(path).status_code == 401
+        _register(client, "PlanAgainOther")
+        assert client.get(path).status_code == 404
+
+
 def test_version_requires_login_and_ownership(database, tokyo_examples, monkeypatch):
     monkeypatch.setenv("SMARTTRIP_DEMO_CASE", "baseline")
     with TestClient(main.app) as owner:

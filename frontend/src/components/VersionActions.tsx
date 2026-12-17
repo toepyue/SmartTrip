@@ -12,7 +12,8 @@ const MESSAGES: Record<string, string> = {
 
 const nextStep = 'rounded-md border border-[#086053] px-4 py-2 font-semibold text-[#07564c] no-underline!'
 
-export default function VersionActions({ version, currentAcceptedId, onChanged, compareTo, simulateTo }: {
+export default function VersionActions({ onReplanned, version, currentAcceptedId, onChanged, compareTo, simulateTo }: {
+  onReplanned: (id: string, preferences: string[], signal: AbortSignal) => Promise<void>
   version: Version; currentAcceptedId: string | null; onChanged: (version: Version) => void
   compareTo?: { to: string; label: string }; simulateTo?: string
 }) {
@@ -35,6 +36,8 @@ export default function VersionActions({ version, currentAcceptedId, onChanged, 
       const result = await waitForRun(version.trip_id, run, () => {}, controller.signal)
       if (controller.signal.aborted) return
       if (!result.version_id) throw new Error(result.failure_reason || 'No candidate was generated. Please try again.')
+      await onReplanned(result.version_id, ['shorter commute'], controller.signal)
+      if (controller.signal.aborted) return
       navigate(`/trips/${version.trip_id}/compare?candidate=${encodeURIComponent(result.version_id)}`)
     } catch (e) {
       if (!controller.signal.aborted) setError(e instanceof Error ? e.message : 'Could not generate a new version.')
@@ -44,6 +47,7 @@ export default function VersionActions({ version, currentAcceptedId, onChanged, 
     }
   }
 
+  const editUrl = `/trips/${encodeURIComponent(version.trip_id)}/plan-again/${encodeURIComponent(version.version_id)}`
   const isCandidate = version.state === 'Candidate'
   const isValid = version.validation.status === 'Valid against evidence'
 
@@ -77,10 +81,13 @@ export default function VersionActions({ version, currentAcceptedId, onChanged, 
     {version.state === 'Rejected' && <p role="status">You rejected this version. Your accepted plan is unchanged.</p>}
     {version.state === 'Historical' && <p role="status">This plan was replaced by a newer accepted version.</p>}
 
+    {(!isCandidate || isValid) && <Link className={`${nextStep} justify-self-start`} to={editUrl}>
+      Plan again
+    </Link>}
     {isCandidate && <>
       {!isValid && <p className="text-[#5c4300]">
         This plan can&apos;t be accepted: it is <strong>{version.validation.status}</strong>.
-        You can reject it, or <Link to="/trips/new" className="font-semibold">plan again</Link> with different inputs.
+        You can reject it, or <Link to={editUrl} className="font-semibold">plan again</Link> with different inputs.
       </p>}
       <div className="flex flex-wrap gap-3">
         {isValid && <button type="button" onClick={accept} disabled={busy !== null}

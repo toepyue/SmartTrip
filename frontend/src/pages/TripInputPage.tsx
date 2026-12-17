@@ -1,13 +1,14 @@
 // UI-01 行程录入与授权（王华川 / P4）
 // 左侧：自然语言目标 → [Review extracted inputs] → 结构化字段与固定日程；右侧：演示数据确认与可选模型授权。
 import { useEffect, useRef, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import type { FormEvent, MouseEvent, ReactNode } from 'react'
 import { ApiError } from '../api/client'
 import { confirmTrip, createTrip, extractGoal, getSystemMode, setConsent, USE_MOCK } from '../api/trips'
 import { MOCK_CASES, startRun, stopRun, waitForRun } from '../api/runs'
 import type { MockCase } from '../api/runs'
 import RunProgressBar from '../components/RunProgressBar'
+import { draftKey, loadForm, restoreVersion, saveForm } from '../lib/tripDrafts'
 import { usePageTitle } from '../lib/usePageTitle'
 import type { ConfirmTripResponse, Currency, Run, SystemMode } from '../types/smarttrip'
 import {
@@ -75,8 +76,47 @@ function describe(id: string, error?: string, hint?: boolean) {
   return { id, 'aria-invalid': error ? true : undefined, 'aria-describedby': ids || undefined }
 }
 
-export default function TripInputPage() {
-  const [form, setForm] = useState<TripForm>(emptyForm)
+export default function TripInputPage({ accountId }: { accountId: string }) {
+  const { id, versionId } = useParams()
+  const location = useLocation()
+  const key = draftKey(accountId, id ?? 'new', versionId ?? location.key)
+  return <TripEditor key={key} storageKey={key} accountId={accountId} />
+}
+
+function TripEditor({ storageKey, accountId }: { storageKey: string; accountId: string }) {
+  const { id, versionId } = useParams()
+  const back = id && versionId ? `/trips/${encodeURIComponent(id)}?version=${encodeURIComponent(versionId)}` : null
+  const [initial] = useState(() => loadForm(storageKey))
+  const [form, setForm] = useState<TripForm>(initial ?? emptyForm)
+  const [loading, setLoading] = useState(!!back && !initial)
+  const [loadError, setLoadError] = useState('')
+  const [saved, setSaved] = useState<boolean | null>(null)
+
+  useEffect(() => {
+    if (!loading || !id || !versionId) return
+    const controller = new AbortController()
+    async function restore(trip: string, version: string) {
+      if (USE_MOCK) throw new Error('This demo has no saved inputs on this device.')
+      const restored = await restoreVersion(storageKey, trip, version, controller.signal)
+      if (controller.signal.aborted) return
+      setForm(restored)
+      setLoading(false)
+    }
+    restore(id, versionId).catch(error => {
+      if (!controller.signal.aborted) setLoadError(error.message || 'Could not load the original trip.')
+    })
+    return () => controller.abort()
+  }, [id, versionId, loading, storageKey])
+
+  useEffect(() => {
+    if (!loading && form !== emptyForm) setSaved(saveForm(storageKey, form))
+  }, [storageKey, loading, form])
+
+  function openResult(result: Run) {
+    if (!result.version_id) return
+    saveForm(draftKey(accountId, result.trip_id, result.version_id), form)
+    navigate(`/trips/${result.trip_id}?version=${result.version_id}`, { state: { previousPlan: back } })
+  }
   const [errors, setErrors] = useState<FieldErrors>({})
   const [tripId, setTripId] = useState<string | null>(null)
   const [missing, setMissing] = useState<string[] | null>(null)
@@ -187,7 +227,7 @@ export default function TripInputPage() {
       requestAnimationFrame(() => progressRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }))
       const finished = await waitForRun(tripId, started, setRun, controller.signal)
       
-      if (finished.version_id) navigate(`/trips/${finished.trip_id}?version=${finished.version_id}`)
+      openResult(finished)
     } catch (e) {
       if (e instanceof DOMException && e.name === 'AbortError') return
       serverError(e)
@@ -201,7 +241,7 @@ export default function TripInputPage() {
       const stopped = await stopRun(run.trip_id, run.run_id)
       pollRef.current?.abort()
       setRun(stopped)
-      if (stopped.version_id) navigate(`/trips/${stopped.trip_id}?version=${stopped.version_id}`)
+      openResult(stopped)
     } catch (e) { serverError(e) } finally { setStopping(false) }
   }
 
@@ -227,17 +267,31 @@ export default function TripInputPage() {
   ]
   const nextQuestion = questions.find(([, value]) => !value.trim())
 
-  usePageTitle('Plan a trip')
+  usePageTitle(back ? 'Plan again' : 'Plan a trip')
+
+  const returnLink = back && <Link to={back} className="font-semibold underline">← Back to original plan</Link>
+  if (loading) return <section className="grid gap-4">
+    {returnLink}
+    {loadError ? <div role="alert">{loadError} <button className={secondary}
+      onClick={() => window.location.reload()}>Retry</button></div> : <p role="status">Loading trip details…</p>}
+  </section>
 
   return <section className="mx-auto max-w-6xl">
     <div className="flex flex-wrap items-center gap-3">
-      <h1>Plan a trip</h1>
+      <h1>{back ? 'Plan again' : 'Plan a trip'}</h1>
+      {returnLink}
       {isLive
         ? <span className="rounded bg-[#d6f5e6] px-2 py-0.5 text-sm font-bold text-[#07564c]">LIVE</span>
         : (USE_MOCK || sysMode?.data_mode === 'MOCK') && <span className="rounded bg-[#fff1c2] px-2 py-0.5 text-sm font-bold text-[#5c4300]">MOCK</span>}
       {sysMode?.llm_enabled && <span className="rounded bg-[#e3ece9] px-2 py-0.5 text-sm font-semibold text-[#07564c]">AI configured</span>}
     </div>
     <p className="mt-1 text-[#4e615b]">One traveller, one destination, 1–7 days. Nothing is booked or charged.</p>
+
+    {back && <p className="mt-2 text-[#07564c]">Change only what you need. Planning creates a new trip and keeps the original.</p>}
+    {saved !== null && <p role="status" className="mt-1 text-sm text-[#4e615b]">
+      {saved ? 'Draft saved on this device for 24 hours or until sign-out. Confirm permissions again before planning.'
+        : 'Local storage unavailable. Your edits may be lost when you leave.'}
+    </p>}
 
     {(errorList.length > 0 || formError) && (
       <div ref={summaryRef} tabIndex={-1} role="alert" className="mt-4 rounded-md border-2 border-[#8f2632] bg-[#fdf1f2] p-4">
@@ -418,6 +472,10 @@ export default function TripInputPage() {
         <button type="submit" className={primary} disabled={busy !== null || running}>
           {busy === 'confirm' ? 'Confirming…' : 'Confirm and plan'}
         </button>
+
+        {back && <Link to={back} className={`${secondary} text-center`}>
+          {saved ? 'Keep draft and go back' : 'Back to original plan'}
+        </Link>}
 
         {confirmed && <p role="status" className="text-sm text-[#4e615b]">
           Inputs confirmed (version {confirmed.version_num}).

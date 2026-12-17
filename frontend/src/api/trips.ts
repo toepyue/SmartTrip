@@ -3,7 +3,7 @@ import { api } from './client'
 import { mockConfirmTrip, mockCreateTrip, mockSetConsent } from './mockTrips'
 import type {
   ConfirmTripRequest, ConfirmTripResponse, ConsentRequest, CreateTripRequest, CreateTripResponse,
-  ExtractGoalResponse, SystemMode,
+  ExtractGoalResponse, SystemMode, VersionInput,
 } from '../types/smarttrip'
 
 export const USE_MOCK = import.meta.env.VITE_USE_MOCK === 'true'
@@ -21,6 +21,10 @@ export async function extractGoal(rawGoal: string, useLlm = true): Promise<Extra
     return { draft: created.draft, missing_fields: created.missing_fields, extractor: 'rule_fallback', warnings: [] }
   }
   return api('/api/v1/trips/extract', { method: 'POST', body: JSON.stringify({ raw_goal: rawGoal, use_llm: useLlm }) })
+}
+
+export function getVersionInput(tripId: string, versionId: string, signal: AbortSignal): Promise<VersionInput> {
+  return api(`/api/v1/trips/${encodeURIComponent(tripId)}/versions/${encodeURIComponent(versionId)}/input`, { signal })
 }
 
 export function createTrip(body: CreateTripRequest): Promise<CreateTripResponse> {
