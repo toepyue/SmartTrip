@@ -3,7 +3,7 @@ import { api } from './client'
 import { mockConfirmTrip, mockCreateTrip, mockSetConsent } from './mockTrips'
 import type {
   ConfirmTripRequest, ConfirmTripResponse, ConsentRequest, CreateTripRequest, CreateTripResponse,
-  ExtractGoalResponse, SystemMode, VersionInput,
+  ExtractGoalResponse, RenameTripRequest, SystemMode, TripSummary, VersionInput,
 } from '../types/smarttrip'
 
 export const USE_MOCK = import.meta.env.VITE_USE_MOCK === 'true'
@@ -23,6 +23,10 @@ export async function extractGoal(rawGoal: string, useLlm = true): Promise<Extra
   return api('/api/v1/trips/extract', { method: 'POST', body: JSON.stringify({ raw_goal: rawGoal, use_llm: useLlm }) })
 }
 
+export function getTrip(tripId: string, signal: AbortSignal): Promise<TripSummary> {
+  return api<TripSummary>(`/api/v1/trips/${encodeURIComponent(tripId)}`, { signal })
+}
+
 export function getVersionInput(tripId: string, versionId: string, signal: AbortSignal): Promise<VersionInput> {
   return api(`/api/v1/trips/${encodeURIComponent(tripId)}/versions/${encodeURIComponent(versionId)}/input`, { signal })
 }
@@ -30,6 +34,13 @@ export function getVersionInput(tripId: string, versionId: string, signal: Abort
 export function createTrip(body: CreateTripRequest): Promise<CreateTripResponse> {
   if (USE_MOCK) return mockCreateTrip(body)
   return api('/api/v1/trips', { method: 'POST', body: JSON.stringify(body) })
+}
+
+export function renameTrip(tripId: string, body: RenameTripRequest): Promise<TripSummary> {
+  if (USE_MOCK) return Promise.resolve({ id: tripId, title: body.title.trim() })
+  return api<TripSummary>(`/api/v1/trips/${encodeURIComponent(tripId)}`, {
+    method: 'PATCH', body: JSON.stringify(body),
+  })
 }
 
 export function confirmTrip(tripId: string, body: ConfirmTripRequest): Promise<ConfirmTripResponse> {

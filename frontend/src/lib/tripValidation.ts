@@ -14,6 +14,7 @@ export interface EventRow {
 
 export interface TripForm {
   rawGoal: string
+  tripName: string
   origin: string
   destination: string
   startDate: string
@@ -30,7 +31,7 @@ export interface TripForm {
 export type FieldErrors = Record<string, string>
 
 export const emptyForm: TripForm = {
-  rawGoal: '', origin: '', destination: '', startDate: '', endDate: '', timezone: '',
+  rawGoal: '', tripName: '', origin: '', destination: '', startDate: '', endDate: '', timezone: '',
   budgetAmount: '', currency: '', preferences: '', events: [], demoAck: false, modelConsent: false,
 }
 
@@ -51,6 +52,7 @@ export function validateTripForm(form: TripForm): { errors: FieldErrors; request
   const timezone = form.timezone.trim()
   const budget = form.budgetAmount.replace(/,/g, '').trim()
 
+  if (form.tripName.trim().length > 80) errors.trip_name = 'Use at most 80 characters for the trip name.'
   if (!origin) errors.origin = 'Enter where the trip starts.'
   if (!destination) errors.destination = 'Enter a destination.'
   else if (MULTI_DESTINATION.test(destination)) errors.destination = 'Choose a single destination.'
@@ -159,11 +161,11 @@ export function applyDraft(form: TripForm, draft: TripDraft, replace = false): T
 // 表单字段名 ↔ 服务端字段名，用于把服务端 400 错误定位回输入框
 export const SERVER_FIELD: Record<string, string> = {
   origin: 'origin', destination: 'destination', start_date: 'start_date', end_date: 'end_date',
-  timezone: 'timezone', budget_amount: 'budget_amount', currency: 'currency',
+  timezone: 'timezone', budget_amount: 'budget_amount', currency: 'currency', title: 'trip_name',
 }
 
 export const FIELD_LABEL: Record<string, string> = {
-  origin: 'From', destination: 'To', start_date: 'Start date', end_date: 'End date',
+  trip_name: 'Trip name', origin: 'From', destination: 'To', start_date: 'Start date', end_date: 'End date',
   timezone: 'Time zone', budget_amount: 'Budget', currency: 'Currency', raw_goal: 'Travel goal',
   fixed_events: 'Fixed events', demo_ack: 'Demo data acknowledgement',
 }

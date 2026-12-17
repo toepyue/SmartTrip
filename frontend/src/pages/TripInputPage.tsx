@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import type { FormEvent, MouseEvent, ReactNode } from 'react'
 import { ApiError } from '../api/client'
-import { confirmTrip, createTrip, extractGoal, getSystemMode, setConsent, USE_MOCK } from '../api/trips'
+import { confirmTrip, createTrip, extractGoal, getSystemMode, renameTrip, setConsent, USE_MOCK } from '../api/trips'
 import { MOCK_CASES, startRun, stopRun, waitForRun } from '../api/runs'
 import type { MockCase } from '../api/runs'
 import RunProgressBar from '../components/RunProgressBar'
@@ -290,6 +290,8 @@ function TripEditor({ storageKey, accountId }: { storageKey: string; accountId: 
     try {
       const id = tripId ?? (await createTrip({ raw_goal: form.rawGoal.trim() || null, draft: request })).trip_id
       setTripId(id)
+      const tripName = form.tripName.trim()
+      if (tripName) await renameTrip(id, { title: tripName })
       const result = await confirmTrip(id, request)
       await setConsent(id, { model_consent: form.modelConsent })
       setConfirmed(result)
@@ -426,7 +428,14 @@ function TripEditor({ storageKey, accountId }: { storageKey: string; accountId: 
         <fieldset className="st-card p-6">
           <legend className="float-left mb-4 w-full text-lg font-bold text-[#112426]">Trip details</legend>
           <div className="clear-left grid gap-4 sm:grid-cols-2">
-              <Field id="origin" label="From" error={fieldError('origin')}>
+          <div className="sm:col-span-2">
+            <Field id="trip_name" label="Trip name" error={fieldError('trip_name')}
+              hint="Optional. Shown in My trips, e.g. Tokyo client visit · Jan. If empty, the destination is used.">
+              <input {...describe('trip_name', fieldError('trip_name'), true)} className={input} autoComplete="off"
+                maxLength={80} value={form.tripName} onChange={e => update('tripName', e.target.value)} />
+            </Field>
+          </div>
+          <Field id="origin" label="From" error={fieldError('origin')}>
             <input {...describe('origin', fieldError('origin'))} className={input} autoComplete="off"
               value={form.origin} onChange={e => update('origin', e.target.value)} />
           </Field>
