@@ -171,7 +171,7 @@ export default function Timeline({
                           onClick={() => onOpenEvidence(id)}
                           title={id}
                           aria-label={`View source ${id}`}
-                          className="max-w-[14rem] truncate rounded-md border border-[#9ab0aa] bg-white px-2 py-0.5 text-xs font-medium text-[#07564c] hover:border-[#086053] hover:bg-[#eef6f3]"
+                          className="max-w-[14rem] truncate rounded-md border border-[#9ab0aa] bg-white px-2 py-0.5 text-xs font-medium text-[#07564c] transition duration-150 ease-out hover:border-[#086053] hover:bg-[#eef6f3] active:scale-95"
                         >
                           {friendlySourceLabel(id, sourceById.get(id))}
                         </button>

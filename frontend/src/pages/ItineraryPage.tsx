@@ -299,7 +299,7 @@ export default function ItineraryPage({ accountId }: { accountId: string }) {
         <ul className="mt-3 flex flex-wrap gap-2">
           {version.evidence.map(src => <li key={src.source_id} className="max-w-full">
             <button type="button" onClick={() => setOpenSource(src.source_id)} title={src.source_id}
-              className={`max-w-[18rem] truncate rounded-lg border px-2.5 py-1 text-xs font-semibold transition-colors ${src.mode === 'LIVE' ? 'border-[#086053] bg-[#eef8f3] text-[#07564c] hover:bg-[#dff2ea]' : 'border-[#8ca09a] bg-white text-[#2e4442] hover:bg-[#f2f6f5]'}`}>
+              className={`max-w-[18rem] truncate rounded-lg border px-2.5 py-1 text-xs font-semibold transition duration-150 ease-out active:scale-95 ${src.mode === 'LIVE' ? 'border-[#086053] bg-[#eef8f3] text-[#07564c] hover:bg-[#dff2ea]' : 'border-[#8ca09a] bg-white text-[#2e4442] hover:bg-[#f2f6f5]'}`}>
               {sourceChipLabel(src)}
             </button>
           </li>)}

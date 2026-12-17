@@ -46,24 +46,28 @@ function formatValue(key: string, value: unknown, tz: string): string {
   return String(value)
 }
 
-export default function EvidenceDrawer({ sourceId, source, tz, onClose }: {
+export default function EvidenceDrawer({ sourceId: requestedId, source: requestedSource, tz, onClose }: {
   sourceId: string | null; source: Source | undefined; tz: string; onClose: () => void
 }) {
   const ref = useRef<HTMLDialogElement>(null)
+  const lastRef = useRef<{ id: string; source: Source | undefined } | null>(null)
+  if (requestedId) lastRef.current = { id: requestedId, source: requestedSource }
+  const sourceId = requestedId ?? lastRef.current?.id ?? null
+  const source = requestedId ? requestedSource : lastRef.current?.source
 
   useEffect(() => {
     const dialog = ref.current
     if (!dialog) return
-    if (sourceId && !dialog.open) dialog.showModal()
-    if (!sourceId && dialog.open) dialog.close()
-  }, [sourceId])
+    if (requestedId && !dialog.open) dialog.showModal()
+    if (!requestedId && dialog.open) dialog.close()
+  }, [requestedId])
 
   const steps = Array.isArray(source?.payload?.steps)
     ? (source?.payload?.steps as unknown[]).map(String).filter(Boolean)
     : []
 
   return <dialog ref={ref} onClose={onClose} aria-labelledby="evidence-title"
-    className="m-0 ml-auto h-full max-h-none w-full max-w-md bg-white p-0 shadow-2xl backdrop:bg-black/45">
+    className="evidence-drawer m-0 ml-auto h-full max-h-none w-full max-w-md bg-white p-0 shadow-2xl">
     {sourceId && <div className="grid gap-4 p-6">
       <div className="flex items-start justify-between gap-3 border-b border-[#e4ece9] pb-3">
         <div className="min-w-0">
@@ -72,9 +76,10 @@ export default function EvidenceDrawer({ sourceId, source, tz, onClose }: {
             {sourceId}
           </h2>
         </div>
-        <button type="button" onClick={() => ref.current?.close()} autoFocus
-          className="shrink-0 rounded-lg border border-[#086053] px-3 py-1 text-sm font-semibold text-[#07564c] hover:bg-[#eef6f3]">
-          Close
+        <button type="button" onClick={() => ref.current?.close()} autoFocus aria-label="Close"
+          className="grid size-9 shrink-0 place-items-center rounded-full text-[#3d5451] transition duration-150 ease-out hover:bg-[#eef6f3] hover:text-[#07564c] active:scale-90">
+          <svg viewBox="0 0 24 24" aria-hidden="true" className="size-5" fill="none" stroke="currentColor"
+            strokeWidth="2" strokeLinecap="round"><path d="M6 6l12 12M18 6L6 18" /></svg>
         </button>
       </div>
 
