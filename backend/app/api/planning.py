@@ -18,12 +18,13 @@ from pydantic import BaseModel, ConfigDict
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.adapters.base import AdapterError, demo_clock
+from app.adapters.base import AdapterError, demo_clock, live_ready, llm_ready
 from app.adapters.travel_adapter import load_demo_options
+from app.agent.llm_planner import DeepSeekModelClient
 from app.agent.orchestrator import AgentOrchestrator
 from app.agent.state import ConfirmedInput, DemoOptions, Run
 from app.api.deps import CurrentUser, DB
-from app.db.models import AgentRun, ItineraryVersion
+from app.db.models import AgentRun, ItineraryVersion, Trip
 from app.db.repository import (
     finish_candidate,
     get_confirmed_input,
@@ -77,12 +78,16 @@ def read_options(trip_id: str, db: DB, user: CurrentUser) -> DemoOptions:
     return _options_for_input(confirmed, db)
 
 
-def _options_for_input(confirmed: dict, db: Session) -> DemoOptions:
+def _check_trip_mode(confirmed: dict, db: Session) -> None:
     live_run = db.scalar(select(AgentRun.id).where(AgentRun.trip_id == confirmed["trip_id"],
                          AgentRun.planner_mode.in_(("live_flights", "live_flights_ai"))).limit(1))
     if live_run:
         raise HTTPException(409, detail={"code": "LIVE_SEARCH_REQUIRED", "field": None,
                             "message": "Start a new live flight search to refresh this itinerary."})
+
+
+def _options_for_input(confirmed: dict, db: Session) -> DemoOptions:
+    _check_trip_mode(confirmed, db)
     try:
         return load_demo_options(
             confirmed["origin"],
@@ -90,6 +95,7 @@ def _options_for_input(confirmed: dict, db: Session) -> DemoOptions:
             confirmed["start_date"],
             confirmed["end_date"],
             confirmed["timezone"],
+            base_currency=confirmed.get("currency", "CNY"),
         )
     except AdapterError as exc:
         raise HTTPException(
@@ -97,7 +103,10 @@ def _options_for_input(confirmed: dict, db: Session) -> DemoOptions:
         ) from exc
 
 
-def _planning_options(confirmed: dict, db: Session) -> DemoOptions:
+def _planning_options(confirmed: dict, db: Session) -> DemoOptions | None:
+    if live_ready():
+        _check_trip_mode(confirmed, db)
+        return None  # Provider calls belong in the background worker, outside SQLite write locks.
     options = _options_for_input(confirmed, db)
     if not options.transport:
         raise HTTPException(422, detail={
@@ -196,7 +205,7 @@ def replan_run(
 
     background_tasks.add_task(
         _execute_run, db.get_bind(), run.id, user.id, trip_id, confirmed, options,
-        request.preferences,
+        list(dict.fromkeys([*confirmed["preferences"], *request.preferences])),
     )
     return run_response(run, None)
 
@@ -230,7 +239,7 @@ def _execute_run(
     user_id: str,
     trip_id: str,
     confirmed_data: dict,
-    options: DemoOptions,
+    options: DemoOptions | None,
     preferences: list[str] | None = None,
 ) -> None:
     """后台任务：执行一次有界规划并原子保存候选版本。
@@ -247,16 +256,22 @@ def _execute_run(
         db.commit()
 
         confirmed = ConfirmedInput.model_validate(confirmed_data)
-        orchestrator = AgentOrchestrator(load_options=lambda *_: options)
+        # NFR-A6：向 LLM 发送前校验 trip.model_consent。仅当用户授权且配置了 DeepSeek Key 时
+        # 才注入 DeepSeekModelClient；否则走确定性降级，零外部模型调用。
+        trip = db.get(Trip, trip_id)
+        model_consent = bool(trip and trip.model_consent)
+        llm_client = DeepSeekModelClient() if (model_consent and llm_ready()) else None
+        orchestrator = AgentOrchestrator(load_options=load_demo_options if options is None else lambda *_: options, llm_client=llm_client)
         _orchestrators[run_id] = orchestrator
         try:
             state, draft = orchestrator.run(
                 trip_id=trip_id,
                 input_version_id=confirmed.input_version_id,
                 confirmed=confirmed,
-                now=demo_clock(),
+                now=None if live_ready() else demo_clock(),
                 run_id=run_id,
                 preferences=preferences,
+                model_consent=model_consent,
             )
             run = db.get(AgentRun, run_id, populate_existing=True)
             if run is None or run.status == "Canceled":
@@ -266,6 +281,8 @@ def _execute_run(
             run.model_calls_count = state.model_calls_count
             run.repair_attempts = state.repair_attempts
             run.estimated_cost_usd = state.estimated_cost_usd
+            if state.model_calls_count > 0:
+                run.planner_mode = "llm_react"
 
             if state.status == "Canceled":
                 run.status = "Canceled"
@@ -290,3 +307,5 @@ def _execute_run(
                 db.commit()
         finally:
             _orchestrators.pop(run_id, None)
+            if llm_client is not None:
+                llm_client.close()

@@ -30,9 +30,11 @@ def initialize_database(database_engine: Engine) -> None:
         # Serialize the schema upgrade when multiple application workers start together.
         connection.exec_driver_sql("BEGIN IMMEDIATE")
         Base.metadata.create_all(connection)
-        columns = inspect(connection).get_columns("trips")
-        if not any(column["name"] == "raw_goal" for column in columns):
+        columns = {column["name"] for column in inspect(connection).get_columns("trips")}
+        if "raw_goal" not in columns:
             connection.exec_driver_sql("ALTER TABLE trips ADD COLUMN raw_goal TEXT")
+        if "title_is_custom" not in columns:
+            connection.exec_driver_sql("ALTER TABLE trips ADD COLUMN title_is_custom BOOLEAN NOT NULL DEFAULT 0")
 
 
 engine = create_database_engine(settings.database_url)

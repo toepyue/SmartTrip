@@ -38,11 +38,11 @@ export async function startRun(tripId: string, inputVersionId: string, mockCase:
   return run
 }
 
-export async function replanShorterCommute(base: Version): Promise<Run> {
+export async function replanRun(base: Version, preferences: string[]): Promise<Run> {
   if (!USE_MOCK) {
     return api(`${root(base.trip_id)}/runs/replan`, {
       method: 'POST',
-      body: JSON.stringify({ base_version_id: base.version_id, preferences: ['shorter commute'] }),
+      body: JSON.stringify({ base_version_id: base.version_id, preferences }),
     })
   }
 

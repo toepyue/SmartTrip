@@ -8,6 +8,13 @@ from app import main
 from app.db.database import create_database_engine, get_db
 
 
+@pytest.fixture(autouse=True)
+def _isolate_live_env(monkeypatch):
+    """默认在测试中关闭 LIVE API 与真实 LLM，防止读取开发者 .env 消耗额度或破坏确定性测试。"""
+    monkeypatch.setenv("SMARTTRIP_LIVE", "0")
+    monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
+
+
 @pytest.fixture
 def database(tmp_path, monkeypatch):
     engine = create_database_engine(f"sqlite:///{tmp_path / 'test.db'}")

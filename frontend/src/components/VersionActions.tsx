@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { ApiError } from '../api/client'
-import { acceptVersion, rejectVersion, replanShorterCommute, waitForRun } from '../api/runs'
+import { acceptVersion, rejectVersion, replanRun, waitForRun } from '../api/runs'
 import type { Version } from '../types/smarttrip'
 
 const MESSAGES: Record<string, string> = {
@@ -31,7 +31,7 @@ export default function VersionActions({ version, currentAcceptedId, onChanged, 
     setBusy('replan')
     setError('')
     try {
-      const run = await replanShorterCommute(version)
+      const run = await replanRun(version, ['shorter commute'])
       const result = await waitForRun(version.trip_id, run, () => {}, controller.signal)
       if (controller.signal.aborted) return
       if (!result.version_id) throw new Error(result.failure_reason || 'No candidate was generated. Please try again.')

@@ -58,7 +58,8 @@ def confirm_input(
         db.add(version)
         db.flush()
         trip.current_input_version_id = version.id
-        trip.title = version.destination
+        if not trip.title_is_custom:
+            trip.title = version.destination
         response = {
             "trip_id": trip_id, "input_version_id": version.id,
             "version_num": version.version_num, "status": version.status,

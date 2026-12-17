@@ -11,17 +11,28 @@ from __future__ import annotations
 
 from datetime import date
 from zoneinfo import ZoneInfo
+import logging
 
 from app.adapters.base import (
     AdapterBase,
+    AdapterError,
     demo_case,
     demo_clock,
     envelope,
     example_options,
+    live_ready,
     load_fixture,
     parse_utc,
 )
+from app.adapters.live.destination_codes import resolve_destination_code
+from app.adapters.live.fx_live_adapter import LiveFxAdapter
+from app.adapters.live.hotelbeds_adapter import HotelbedsAdapter
+from app.adapters.live.ignav_adapter import IgnavAdapter
+from app.adapters.live.route_live_adapter import LiveRouteAdapter
 from app.agent.state import BudgetDefaults, DemoOptions, Fx, Lodging, Route, Transport
+from app.config import settings
+
+logger = logging.getLogger(__name__)
 
 MAX_PER_CATEGORY = 3
 _META_KEYS = {"observed_at", "expires_at", "mode"}
@@ -116,16 +127,153 @@ def _options_from_case(case: str) -> DemoOptions:
     )
 
 
+def _live_ready() -> bool:
+    """LIVE 是否可启用：开关打开且供应商凭据齐全（缺一即回退 MOCK）。"""
+    return live_ready()
+
+
+def _estimate_live_routes(destination: str, fixed_events: list | None) -> list[Route]:
+    """Estimate Airport -> first event and inter-event routes via OSM/OSRM (fallback: city baseline)."""
+    if not fixed_events:
+        return []
+    ordered = sorted(
+        fixed_events,
+        key=lambda fe: fe.start_utc if hasattr(fe, "start_utc") else fe["start_utc"],
+    )
+    route_adapter = LiveRouteAdapter()
+    routes: list[Route] = []
+    try:
+        first_loc = ordered[0].location if hasattr(ordered[0], "location") else ordered[0].get("location")
+        routes.append(
+            route_adapter.estimate_airport_to_location(
+                destination, first_loc, source_id="R-EST-AIRPORT"
+            )
+        )
+        for idx, (prev_ev, next_ev) in enumerate(zip(ordered, ordered[1:]), start=1):
+            loc_a = prev_ev.location if hasattr(prev_ev, "location") else prev_ev.get("location")
+            loc_b = next_ev.location if hasattr(next_ev, "location") else next_ev.get("location")
+            routes.append(
+                route_adapter.estimate_point_to_point(
+                    destination, loc_a, loc_b, source_id=f"R-EST-HOP-{idx}"
+                )
+            )
+    finally:
+        route_adapter.close()
+    return routes
+
+
+def _load_live_options(
+    origin: str,
+    destination: str,
+    start_date: str,
+    end_date: str,
+    timezone: str,
+    base_currency: str = "CNY",
+    fixed_events: list | None = None,
+    max_candidates: int = MAX_PER_CATEGORY,
+) -> DemoOptions:
+    """调用 LIVE 适配器，组装与 MOCK 相同形状的 ``DemoOptions``。
+
+    - 航班：若跨天优先查往返（round-trip），无结果/失败时自动降级单程（one-way）；
+    - 酒店：Hotelbeds availability（limit = max_candidates）；
+    - 路线：当存在 fixed_events 时，调用 LiveRouteAdapter（OSRM + 城市机场基准兜底）；
+    - 汇率：按用户预算币种 base_currency 一次拉取全部主流货币。
+    """
+    hotel_dest_code = resolve_destination_code(destination)
+    if hotel_dest_code is None:
+        raise AdapterError(
+            f"Unsupported destination {destination!r} for live hotel search. "
+            "Try a major city name or IATA code (e.g. London, Tokyo, Paris, New York)."
+        )
+
+    ignav = IgnavAdapter()
+    hotelbeds = HotelbedsAdapter()
+    fx = LiveFxAdapter()
+    try:
+        transport: list[Transport] = []
+        if end_date > start_date:
+            try:
+                transport = ignav.search_round_trip(
+                    origin, destination, start_date, end_date, limit=max_candidates
+                )
+            except AdapterError as exc:
+                logger.warning("Ignav round-trip failed, falling back to one-way: %s", exc)
+        if not transport:
+            transport = ignav.search_one_way(origin, destination, start_date, limit=max_candidates)
+        lodging = hotelbeds.search_hotels(
+            hotel_dest_code, start_date, end_date, limit=max_candidates
+        )
+        fx_rates = fx.rates(base_currency=base_currency)
+    finally:
+        ignav.close()
+        hotelbeds.close()
+        fx.close()
+
+    routes = _estimate_live_routes(destination, fixed_events)
+    fixture = load_fixture()
+    return DemoOptions(
+        transport=transport[:max_candidates],
+        lodging=lodging[:max_candidates],
+        routes=routes,
+        fx_rates=fx_rates,
+        budget_defaults=BudgetDefaults.model_validate(fixture["budget_defaults"]),
+    )
+
+
 def load_demo_options(
     origin: str,
     destination: str,
     start_date: str,
     end_date: str,
     timezone: str,
+    base_currency: str = "CNY",
+    fixed_events: list | None = None,
+    max_candidates: int = MAX_PER_CATEGORY,
 ) -> DemoOptions:
-    """检索某目的地的候选（MVP 仅东京），五个入参均为字符串。"""
+    """检索某目的地的候选。
+
+    LIVE 就绪时优先走真实供应商：
+    - 若目的地为东京演示夹具支持城市，失败或空结果时回退 MOCK（mode 变回 MOCK，前端可见）；
+    - 若目的地不在 MOCK 夹具中，则直接抛出清晰可读的 AdapterError，避免静默返回空列表
+      导致下游报含糊的 "Not enough candidates"。
+    """
     fixture = load_fixture()
-    if destination.casefold() != fixture["meta"]["destination"].casefold():
+    is_mock_city = destination.casefold() == fixture["meta"]["destination"].casefold()
+
+    if _live_ready():
+        try:
+            live = _load_live_options(
+                origin,
+                destination,
+                start_date,
+                end_date,
+                timezone,
+                base_currency=base_currency,
+                fixed_events=fixed_events,
+                max_candidates=max_candidates,
+            )
+            if live.transport and live.lodging:
+                return live
+            if live.transport or live.lodging:
+                if not is_mock_city:
+                    missing = "flights" if not live.transport else "hotels"
+                    raise AdapterError(
+                        f"Live providers returned no {missing} for {origin} -> {destination} "
+                        f"({start_date} to {end_date})."
+                    )
+                return live
+            if not is_mock_city:
+                raise AdapterError(
+                    f"Live providers returned no flights or hotels for {origin} -> {destination} "
+                    f"({start_date} to {end_date})."
+                )
+            logger.warning("LIVE providers returned empty options, falling back to MOCK.")
+        except AdapterError as exc:
+            if not is_mock_city:
+                raise
+            logger.warning("LIVE providers failed, falling back to MOCK: %s", exc)
+
+    if not is_mock_city:
         # 无候选时四个数组返回 []，budget_defaults 仍必返。
         return DemoOptions(
             budget_defaults=BudgetDefaults.model_validate(fixture["budget_defaults"])

@@ -87,7 +87,13 @@ export type Report = ValidateItineraryResponse
 
 // ---- 行程录入（UI-01），对齐 孙琮贺 backend/app/api/trip_inputs.py 与 docs/09 “行程创建与输入确认” ----
 
-export type Currency = 'CNY' | 'JPY'
+export type Currency = 'CNY' | 'USD' | 'EUR' | 'GBP' | 'JPY' | 'HKD' | 'SGD'
+
+export interface SystemMode {
+  data_mode: 'LIVE' | 'MOCK'
+  llm_enabled: boolean
+  supported_currencies: Currency[]
+}
 
 export interface FixedEvent {
   id: string
@@ -111,6 +117,15 @@ export interface TripDraft {
   preferences: string[]
 }
 
+export interface TripSummary {
+  id: string
+  title: string
+}
+
+export interface RenameTripRequest {
+  title: string
+}
+
 export interface CreateTripRequest {
   raw_goal?: string | null
   draft?: Partial<TripDraft>
@@ -120,6 +135,13 @@ export interface CreateTripResponse {
   trip_id: string
   draft: TripDraft
   missing_fields: string[]
+}
+
+export interface ExtractGoalResponse {
+  draft: TripDraft
+  missing_fields: string[]
+  extractor: 'llm' | 'rule_fallback'
+  warnings: string[]
 }
 
 export interface ConfirmTripRequest {

@@ -70,7 +70,7 @@ export default function App() {
   return <div key={account.id}>
     <header className="trip-header">
       <Link to="/" className="trip-brand">SmartTrip</Link>
-      <nav><Link to="/">Trips</Link><Link to="/trips/new">New trip</Link></nav>
+      <nav><Link to="/">Trips</Link><Link to="/trips/new">New trip</Link>{!USE_MOCK && <Link to="/flights">航班对话</Link>}</nav>
       <span className="signed-in-name">{account.username}</span>
       <button className="account-switch" disabled={busy} onClick={logout}>Sign out</button>
     </header>
@@ -78,7 +78,8 @@ export default function App() {
     <main className="trip-content">
       <Routes>
         <Route path="/" element={<TripsListPage />} />
-        <Route path="/trips/new" element={USE_MOCK ? <TripInputPage /> : <LiveFlightPage />} />
+        <Route path="/trips/new" element={<TripInputPage />} />
+        <Route path="/flights" element={<LiveFlightPage />} />
         <Route path="/trips/demo" element={<TripInputPage />} />
         <Route path="/trips/:id" element={<ItineraryPage />} />
         <Route path="/trips/:id/compare" element={<RevisionComparePage />} />

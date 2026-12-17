@@ -51,8 +51,8 @@ export default function Timeline({ items, ruleResults, onOpenEvidence }: {
                 <span>{item.title}{multipleZones ? ' · ' + item.tz : ''}</span>
                 {item.locked && <span className="rounded bg-[#e3ece9] px-2 py-0.5 text-xs font-bold">LOCKED</span>}
                 {item.evidence_ids.map(id => <button key={id} type="button" onClick={() => onOpenEvidence(id)}
-                  aria-label={`View source ${id}`}
-                  className="rounded border border-[#71837e] px-1.5 text-xs underline-offset-2 hover:underline">{id}</button>)}
+                  title={id} aria-label={`View source ${id}`}
+                  className="max-w-[12rem] truncate rounded border border-[#71837e] px-1.5 text-xs underline-offset-2 hover:underline">{id}</button>)}
               </div>
               {itemProblems.map(rule => <p key={rule.rule_id} className={failed ? 'text-[#8f2632]' : 'text-[#5c4300]'}>
                 <span className="font-semibold">{rule.rule_id}:</span> {rule.message ?? (rule.status === 'fail' ? 'Rule failed.' : 'Could not be verified.')}

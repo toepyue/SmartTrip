@@ -1,5 +1,5 @@
 import { useRef, useState, type FormEvent } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { api } from '../api/client'
 import { usePageTitle } from '../lib/usePageTitle'
 
@@ -66,7 +66,7 @@ export default function LiveFlightPage() {
         className="w-full resize-y rounded-md border border-[#71837e] px-3 py-3" rows={3} maxLength={1500}
         placeholder={question ? '接着说就好…' : '比如：下个月 18 日从上海去纽约，22 日回来，机票便宜一点。'} />
       <p className="text-sm text-[#4e615b]">发送后，DeepSeek 会读取这段需求；航班和人民币报价由 Google Flights（SerpApi）提供。支持一位成人、1–7 天的往返行程。</p>
-      {error && <p role="alert" className="font-semibold text-[#8f2632]">{error}</p>}
+      {error && <p role="alert" className="font-semibold text-[#8f2632]">{error} <Link className="underline" to="/trips/new">使用机票与酒店综合规划</Link></p>}
       <button disabled={pending || !message.trim()} className="justify-self-end rounded-md bg-[#086053] px-5 py-2.5 font-semibold text-white disabled:opacity-60">
         {pending ? '正在规划…' : '发送给助手'}
       </button>

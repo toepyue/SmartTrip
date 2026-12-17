@@ -68,6 +68,23 @@ class Transport(Meta):
     currency: str
     depart_utc: str | None = None
     arrive_utc: str | None = None
+    # LIVE（Ignav）新增的展示字段，MOCK 夹具不填、默认 None，不影响现有行为。
+    airline: str | None = None
+    flight_number: str | None = None
+    depart_airport: str | None = None
+    arrive_airport: str | None = None
+    duration_minutes: int | None = None
+    stops: int | None = None
+    cabin_class: str | None = None
+    # LIVE 往返航班返程展示字段（MOCK 夹具不填、默认 None）。
+    return_depart_utc: str | None = None
+    return_arrive_utc: str | None = None
+    return_flight_number: str | None = None
+    return_depart_airport: str | None = None
+    return_arrive_airport: str | None = None
+    return_duration_minutes: int | None = None
+    return_stops: int | None = None
+    booking_url: str | None = None
 
 
 class Lodging(Meta):
@@ -75,8 +92,13 @@ class Lodging(Meta):
     nights: int
     total: str
     currency: str
-    commute_to_office_min: int
-    local_transport_total: str
+    # 通勤/市内交通是 SmartTrip 派生字段，真实酒店 API 不提供 → LIVE 下为 None。
+    commute_to_office_min: int | None = None
+    local_transport_total: str | None = None
+    # LIVE（Hotelbeds）新增的展示字段，MOCK 夹具不填、默认 None。
+    name: str | None = None
+    hotel_code: str | None = None
+    room_type: str | None = None
 
 
 class Route(Meta):
