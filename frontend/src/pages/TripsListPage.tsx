@@ -2,16 +2,18 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../api/client'
 import { usePageTitle } from '../lib/usePageTitle'
+import { formatDateRange } from '../lib/format'
+import type { TripListItem } from '../types/smarttrip'
 
 export default function TripsListPage() {
-  const [trips, setTrips] = useState<{ id: string; title: string }[] | null>(null)
+  const [trips, setTrips] = useState<TripListItem[] | null>(null)
   const [error, setError] = useState('')
 
   usePageTitle('My trips')
 
   useEffect(() => {
     const controller = new AbortController()
-    api<{ id: string; title: string }[]>('/api/v1/trips', { signal: controller.signal })
+    api<TripListItem[]>('/api/v1/trips', { signal: controller.signal })
       .then(setTrips)
       .catch(e => { if (!controller.signal.aborted) setError(e.message) })
     return () => controller.abort()
@@ -60,13 +62,22 @@ export default function TripsListPage() {
             <li key={trip.id}>
               <Link
                 to={`/trips/${trip.id}`}
-                className="st-card flex items-center justify-between gap-3 p-5 no-underline! transition-all hover:-translate-y-0.5 hover:border-[#086053] hover:shadow-md"
+                className="st-card group flex items-center justify-between gap-3 p-5 no-underline! transition-all duration-200 ease-out hover:-translate-y-0.5 hover:border-[#086053]! hover:bg-[#eef6f3]! hover:shadow-md focus-visible:border-[#086053]! focus-visible:bg-[#eef6f3]!"
               >
                 <div className="min-w-0">
-                  <p className="truncate text-base font-bold text-[#112426]">{trip.title}</p>
-                  <p className="mt-1 text-xs font-medium text-[#4a5e5a]">Open itinerary &amp; versions</p>
+                  <p className="truncate text-base font-bold text-[#112426] transition-colors duration-200 group-hover:text-[#07564c]">{trip.title}</p>
+                  <p className="mt-1 text-xs font-medium text-[#4a5e5a]">
+                    {trip.start_date && trip.end_date
+                      ? <time dateTime={trip.start_date}>{formatDateRange(trip.start_date, trip.end_date)}</time>
+                      : 'Not planned yet'}
+                  </p>
                 </div>
-                <span aria-hidden="true" className="text-lg font-bold text-[#086053]">→</span>
+                <span aria-hidden="true"
+                  className="relative grid size-9 shrink-0 place-items-center overflow-hidden rounded-full border-2 border-[#086053] text-[#086053] transition-colors duration-300 group-hover:text-white group-focus-visible:text-white">
+                  <span className="absolute inset-0 translate-y-full bg-[#086053] transition-transform duration-300 ease-out group-hover:translate-y-0 group-focus-visible:translate-y-0" />
+                  <svg viewBox="0 0 24 24" className="relative size-4" fill="none" stroke="currentColor" strokeWidth="2.5"
+                    strokeLinecap="round" strokeLinejoin="round"><path d="M5 12h14M13 6l6 6-6 6" /></svg>
+                </span>
               </Link>
             </li>
           ))}

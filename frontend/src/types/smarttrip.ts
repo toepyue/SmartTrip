@@ -122,6 +122,11 @@ export interface TripSummary {
   title: string
 }
 
+export interface TripListItem extends TripSummary {
+  start_date: string | null
+  end_date: string | null
+}
+
 export interface RenameTripRequest {
   title: string
 }

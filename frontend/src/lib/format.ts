@@ -25,3 +25,19 @@ export function formatDay(date: string): string {
 export const CATEGORY_LABEL: Record<string, string> = {
   transport: 'Flights', lodging: 'Hotel', local: 'Local transport', meals: 'Meals (estimate)', contingency: 'Contingency (estimate)',
 }
+
+export function formatDateRange(start: string, end: string): string {
+  const parse = (d: string) => { const [y, m, day] = d.split('-').map(Number); return new Date(Date.UTC(y, m - 1, day)) }
+  const a = parse(start)
+  const b = parse(end)
+  const fmt = (d: Date, opts: Intl.DateTimeFormatOptions) =>
+    new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', ...opts }).format(d)
+  if (start === end) return fmt(a, { day: 'numeric', month: 'short', year: 'numeric' })
+  if (a.getUTCFullYear() !== b.getUTCFullYear()) {
+    return `${fmt(a, { day: 'numeric', month: 'short', year: 'numeric' })} – ${fmt(b, { day: 'numeric', month: 'short', year: 'numeric' })}`
+  }
+  if (a.getUTCMonth() !== b.getUTCMonth()) {
+    return `${fmt(a, { day: 'numeric', month: 'short' })} – ${fmt(b, { day: 'numeric', month: 'short', year: 'numeric' })}`
+  }
+  return `${a.getUTCDate()}–${fmt(b, { day: 'numeric', month: 'short', year: 'numeric' })}`
+}
