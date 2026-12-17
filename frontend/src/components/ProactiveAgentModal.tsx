@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent, KeyboardEvent } from 'react'
-import { useLocation, useNavigate } from 'react-router-dom'
+import { matchPath, useLocation, useNavigate } from 'react-router-dom'
 import {
   acceptAgentSession,
   createAgentSession,
@@ -60,7 +60,8 @@ export default function ProactiveAgentModal() {
   const endRef = useRef<HTMLDivElement>(null)
   const lastNavVersionRef = useRef<string | null>(null)
 
-  const isOnNewTrip = location.pathname === '/trips/new'
+  const isTripEditor = location.pathname === '/trips/new' || location.pathname === '/trips/demo'
+    || !!matchPath('/trips/:id/plan-again/:versionId', location.pathname)
 
   useEffect(() => {
     function handleOpen(event: Event) {
@@ -90,14 +91,14 @@ export default function ProactiveAgentModal() {
 
   function handleDeferClose() {
     setOpen(false)
-    if (isOnNewTrip) {
+    if (isTripEditor) {
       const firstMissing = session?.missing_fields[0] ?? null
       dispatchDeferToForm(firstMissing)
     }
   }
 
   function syncDraftToFormIfNeeded(next: AgentSessionState) {
-    if (isOnNewTrip) {
+    if (isTripEditor) {
       dispatchApplyAgentDraft(next.draft)
     }
   }
@@ -152,7 +153,7 @@ export default function ProactiveAgentModal() {
     setInlineMode(null)
     setError('')
 
-    const shouldAutoPlan = mode === 'resolve_conflict' && !isOnNewTrip
+    const shouldAutoPlan = mode === 'resolve_conflict' && !isTripEditor
     setBusy(true)
     setBusyLabel(
       shouldAutoPlan
@@ -196,7 +197,7 @@ export default function ProactiveAgentModal() {
       return
     }
     if (opt.kind === 'plan') {
-      if (isOnNewTrip && mode === 'collect_missing') {
+      if (isTripEditor && mode === 'collect_missing') {
         // Keep manual events and require the full form's validation and confirmation.
         setOpen(false)
         return
@@ -235,7 +236,7 @@ export default function ProactiveAgentModal() {
       return
     }
 
-    const shouldAutoPlan = mode === 'resolve_conflict' && !isOnNewTrip
+    const shouldAutoPlan = mode === 'resolve_conflict' && !isTripEditor
     setInlineMode(null)
     setBusy(true)
     setBusyLabel(
@@ -393,7 +394,7 @@ export default function ProactiveAgentModal() {
                 </span>
               )}
             </div>
-            {isOnNewTrip && session.missing_fields.length === 0 && (
+            {isTripEditor && session.missing_fields.length === 0 && (
               <span className="font-semibold text-[#07564c]">✓ 已同步至下方表单</span>
             )}
           </div>
@@ -477,7 +478,7 @@ export default function ProactiveAgentModal() {
                           }`}
                         >
                           <span aria-hidden="true">{opt.icon}</span>
-                          <span>{isOnNewTrip && mode === 'collect_missing' && opt.kind === 'plan'
+                          <span>{isTripEditor && mode === 'collect_missing' && opt.kind === 'plan'
                             ? '回到表单确认' : opt.label}</span>
                         </button>
                       ))}

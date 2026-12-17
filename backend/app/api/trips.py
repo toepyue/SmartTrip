@@ -23,7 +23,7 @@ from app.api.trip_inputs import (
     tokyo_fixture,
 )
 from app.db.models import AuditLog, Trip
-from app.db.repository import confirm_input, get_confirmed_input, lock_owned_trip
+from app.db.repository import confirm_input, get_confirmed_input, get_version_input, lock_owned_trip
 from app.services.goal_extractor import extract_goal
 
 router = APIRouter(prefix="/api/v1/trips", tags=["trips"])
@@ -109,6 +109,15 @@ def rename_trip(trip_id: str, data: RenameTrip, db: DB, user: CurrentUser):
 @router.post("/{trip_id}/inputs/confirm", response_model=ConfirmedTrip)
 def confirm_trip_input(data: ConfirmTrip, db: DB, user: CurrentUser, trip: Annotated[Trip, Depends(owned_trip)]):
     return confirm_input(db, user.id, trip.id, confirmed_fields(data))
+
+
+class VersionInput(ConfirmedInput):
+    raw_goal: str | None
+
+
+@router.get("/{trip_id}/versions/{version_id}/input", response_model=VersionInput)
+def read_version_input(trip_id: str, version_id: str, db: DB, user: CurrentUser):
+    return get_version_input(db, user.id, trip_id, version_id)
 
 
 @router.get("/{trip_id}/inputs/current", response_model=ConfirmedInput)

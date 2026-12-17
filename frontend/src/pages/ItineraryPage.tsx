@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Link, useParams, useSearchParams } from 'react-router-dom'
+import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom'
 import { getVersion, listVersions, MOCK_CASES, replanRun, stopRun, waitForRun } from '../api/runs'
 import type { MockCase } from '../api/runs'
 import { USE_MOCK } from '../api/trips'
@@ -12,6 +12,7 @@ import VersionActions from '../components/VersionActions'
 import ExportLinks from '../components/ExportLinks'
 import RunProgressBar from '../components/RunProgressBar'
 import { openProactiveAgent } from '../lib/agentBridge'
+import { draftKey, loadPreferences, savePreferences, loadForm, saveForm, restoreVersion } from '../lib/tripDrafts'
 import { usePageTitle } from '../lib/usePageTitle'
 
 // version_id of each mock case (from tokyoCases.json)
@@ -32,7 +33,8 @@ function sourceChipLabel(src: Version['evidence'][number]): string {
   return `${cat} (${src.source_id.slice(0, 10)}…) · ${src.mode}`
 }
 
-export default function ItineraryPage() {
+export default function ItineraryPage({ accountId }: { accountId: string }) {
+  const location = useLocation()
   const { id } = useParams()
   const [searchParams, setSearchParams] = useSearchParams()
   const versionParam = searchParams.get('version')
@@ -50,6 +52,29 @@ export default function ItineraryPage() {
   const pollRef = useRef<AbortController | null>(null)
   const promptedConflictRef = useRef<string | null>(null)
   const versionId = versionParam ?? (USE_MOCK ? MOCK_VERSION_IDS[mockCase] : null)
+  const storageKey = draftKey(accountId, id ?? '', versionId ?? '')
+  useEffect(() => { setReplanInput(loadPreferences(storageKey)) }, [storageKey])
+  function updatePreferences(text: string) {
+    setReplanInput(text)
+    savePreferences(storageKey, text)
+  }
+  async function rememberReplan(candidateId: string, preferences: string[], signal: AbortSignal) {
+    if (!id || signal.aborted) return
+    const next = draftKey(accountId, id, candidateId)
+    const text = preferences.join(', ')
+    savePreferences(next, text)
+    savePreferences(next + ':applied', text)
+    if (USE_MOCK) {
+      const original = loadForm(storageKey)
+      if (original) saveForm(next, { ...original, preferences: [original.preferences, text].filter(Boolean).join(', ') })
+      return
+    }
+    try {
+      // The new candidate may use a more recent input than the base plan.
+      const form = await restoreVersion(next, id, candidateId, signal)
+      if (!signal.aborted) saveForm(next, form)
+    } catch { /* Plan again retries the read if the snapshot was unavailable. */ }
+  }
   const activeCase = (Object.keys(MOCK_VERSION_IDS) as MockCase[]).find(c => MOCK_VERSION_IDS[c] === versionId)
   const replanning = replanRunState?.status === 'Queued' || replanRunState?.status === 'Running'
 
@@ -110,7 +135,7 @@ export default function ItineraryPage() {
     const next = exists
       ? current.filter(p => p.toLowerCase() !== pref.toLowerCase())
       : [...current, pref]
-    setReplanInput(next.join(', '))
+    updatePreferences(next.join(', '))
   }
 
   async function startReplan() {
@@ -126,6 +151,8 @@ export default function ItineraryPage() {
       setReplanRunState(started)
       const finished = await waitForRun(id, started, setReplanRunState, controller.signal)
       if (finished.version_id) {
+        await rememberReplan(finished.version_id, prefs, controller.signal)
+        if (controller.signal.aborted) return
         setSearchParams({ version: finished.version_id })
         setReplanRunState(null)
       }
@@ -172,6 +199,9 @@ export default function ItineraryPage() {
     {!version && !error && !noVersions && <p>Loading itinerary…</p>}
 
     {version && <>
+      {version.base_version_id
+        ? <Link className="font-semibold" to={`/trips/${version.trip_id}?version=${encodeURIComponent(version.base_version_id)}`}>← Back to previous plan</Link>
+        : location.state?.previousPlan && <Link className="font-semibold" to={location.state.previousPlan}>← Back to original plan</Link>}
       <div className="flex flex-wrap items-center gap-2.5">
         <h1>Version {version.version_num} · {version.state}</h1>
         <span className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${
@@ -208,7 +238,7 @@ export default function ItineraryPage() {
         />
         <BudgetSummary budget={version.validation.budget} />
       </div>
-      <VersionActions version={version} currentAcceptedId={list?.current_accepted_version_id ?? null}
+      <VersionActions onReplanned={rememberReplan} version={version} currentAcceptedId={list?.current_accepted_version_id ?? null}
         compareTo={compareTarget && {
           to: `/trips/${version.trip_id}/compare?candidate=${compareTarget.version_id}`,
           label: compareTarget.version_id === version.version_id
@@ -239,7 +269,7 @@ export default function ItineraryPage() {
         <div className="flex flex-wrap gap-3">
           <label htmlFor="replan-prefs" className="sr-only">Preferences for replanning</label>
           <input id="replan-prefs" type="text" value={replanInput} disabled={replanning}
-            onChange={e => setReplanInput(e.target.value)}
+            onChange={e => updatePreferences(e.target.value)}
             placeholder="e.g. direct flight, 2 photo spots, subway from hotel"
             className="min-w-[16rem] flex-1 rounded-lg border border-[#8ca09a] bg-white px-3 py-2 text-sm" />
           <button type="button" onClick={startReplan} disabled={replanning}

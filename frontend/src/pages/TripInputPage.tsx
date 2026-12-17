@@ -1,7 +1,7 @@
 // UI-01 行程录入与授权（王华川 / P4）
 // 左侧：自然语言目标 → [Review extracted inputs] → 结构化字段与固定日程；右侧：演示数据确认与可选模型授权。
 import { useEffect, useRef, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import type { FormEvent, MouseEvent, ReactNode } from 'react'
 import { ApiError } from '../api/client'
 import { confirmTrip, createTrip, extractGoal, getSystemMode, setConsent, USE_MOCK } from '../api/trips'
@@ -9,6 +9,7 @@ import { MOCK_CASES, startRun, stopRun, waitForRun } from '../api/runs'
 import type { MockCase } from '../api/runs'
 import RunProgressBar from '../components/RunProgressBar'
 import { APPLY_DRAFT_EVENT, DEFER_TO_FORM_EVENT, openProactiveAgent } from '../lib/agentBridge'
+import { draftKey, loadForm, restoreVersion, saveForm } from '../lib/tripDrafts'
 import { usePageTitle } from '../lib/usePageTitle'
 import type { ConfirmTripResponse, Currency, Run, SystemMode, TripDraft } from '../types/smarttrip'
 import {
@@ -76,8 +77,51 @@ function describe(id: string, error?: string, hint?: boolean) {
   return { id, 'aria-invalid': error ? true : undefined, 'aria-describedby': ids || undefined }
 }
 
-export default function TripInputPage() {
-  const [form, setForm] = useState<TripForm>(emptyForm)
+export default function TripInputPage({ accountId }: { accountId: string }) {
+  const { id, versionId } = useParams()
+  const location = useLocation()
+  const key = draftKey(accountId, id ?? 'new', versionId ?? location.key)
+  return <TripEditor key={key} storageKey={key} accountId={accountId} />
+}
+
+function TripEditor({ storageKey, accountId }: { storageKey: string; accountId: string }) {
+  const { id, versionId } = useParams()
+  const back = id && versionId ? `/trips/${encodeURIComponent(id)}?version=${encodeURIComponent(versionId)}` : null
+  const [initial] = useState(() => loadForm(storageKey))
+  const [form, setForm] = useState<TripForm>(initial ?? emptyForm)
+  const autoTzRef = useRef(initial && CITY_TIMEZONES[initial.destination.trim().toLowerCase()] === initial.timezone
+    ? initial.timezone : '')
+  const [loading, setLoading] = useState(!!back && !initial)
+  const [loadError, setLoadError] = useState('')
+  const [saved, setSaved] = useState<boolean | null>(null)
+
+  useEffect(() => {
+    if (!loading || !id || !versionId) return
+    const controller = new AbortController()
+    async function restore(trip: string, version: string) {
+      if (USE_MOCK) throw new Error('This demo has no saved inputs on this device.')
+      const restored = await restoreVersion(storageKey, trip, version, controller.signal)
+      if (controller.signal.aborted) return
+      autoTzRef.current = CITY_TIMEZONES[restored.destination.trim().toLowerCase()] === restored.timezone
+        ? restored.timezone : ''
+      setForm(restored)
+      setLoading(false)
+    }
+    restore(id, versionId).catch(error => {
+      if (!controller.signal.aborted) setLoadError(error.message || 'Could not load the original trip.')
+    })
+    return () => controller.abort()
+  }, [id, versionId, loading, storageKey])
+
+  useEffect(() => {
+    if (!loading && form !== emptyForm) setSaved(saveForm(storageKey, form))
+  }, [storageKey, loading, form])
+
+  function openResult(result: Run) {
+    if (!result.version_id) return
+    saveForm(draftKey(accountId, result.trip_id, result.version_id), form)
+    navigate(`/trips/${result.trip_id}?version=${result.version_id}`, { state: { previousPlan: back } })
+  }
   const [errors, setErrors] = useState<FieldErrors>({})
   const [tripId, setTripId] = useState<string | null>(null)
   const [missing, setMissing] = useState<string[] | null>(null)
@@ -90,7 +134,6 @@ export default function TripInputPage() {
   const [stopping, setStopping] = useState(false)
   const [mockCase, setMockCase] = useState<MockCase>('baseline')
   const [sysMode, setSysMode] = useState<SystemMode | null>(null)
-  const autoTzRef = useRef<string>('')
   const pollRef = useRef<AbortController | null>(null)
   const progressRef = useRef<HTMLDivElement>(null)
   const navigate = useNavigate()
@@ -268,7 +311,7 @@ export default function TripInputPage() {
       requestAnimationFrame(() => progressRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }))
       const finished = await waitForRun(tripId, started, setRun, controller.signal)
       
-      if (finished.version_id) navigate(`/trips/${finished.trip_id}?version=${finished.version_id}`)
+      openResult(finished)
     } catch (e) {
       if (e instanceof DOMException && e.name === 'AbortError') return
       serverError(e)
@@ -282,7 +325,7 @@ export default function TripInputPage() {
       const stopped = await stopRun(run.trip_id, run.run_id)
       pollRef.current?.abort()
       setRun(stopped)
-      if (stopped.version_id) navigate(`/trips/${stopped.trip_id}?version=${stopped.version_id}`)
+      openResult(stopped)
     } catch (e) { serverError(e) } finally { setStopping(false) }
   }
 
@@ -310,12 +353,20 @@ export default function TripInputPage() {
   const needsAiHint = !form.modelConsent && Boolean(sysMode?.llm_enabled)
     && /photo|摄影|拍照|daily visit|sightseeing|景点|subway|地铁/i.test(`${form.rawGoal} ${form.preferences}`)
 
-  usePageTitle('Plan a trip')
+  usePageTitle(back ? 'Plan again' : 'Plan a trip')
+
+  const returnLink = back && <Link to={back} className="font-semibold underline">← Back to original plan</Link>
+  if (loading) return <section className="grid gap-4">
+    {returnLink}
+    {loadError ? <div role="alert">{loadError} <button className={secondary}
+      onClick={() => window.location.reload()}>Retry</button></div> : <p role="status">Loading trip details…</p>}
+  </section>
 
   return <section className="mx-auto max-w-6xl">
     <div>
       <div className="flex flex-wrap items-center gap-2.5">
-        <h1>Plan a trip</h1>
+        <h1>{back ? 'Plan again' : 'Plan a trip'}</h1>
+        {returnLink}
         {isLive
           ? <span className="rounded-md bg-[#d6f5e6] px-2.5 py-0.5 text-xs font-bold text-[#07564c]">LIVE</span>
           : (USE_MOCK || sysMode?.data_mode === 'MOCK') && <span className="rounded-md bg-[#fff1c2] px-2.5 py-0.5 text-xs font-bold text-[#5c4300]">MOCK</span>}
@@ -323,6 +374,12 @@ export default function TripInputPage() {
       </div>
       <p className="mt-1 text-sm text-[#4a5e5a]">One traveller, one destination, 1–7 days. Nothing is booked or charged.</p>
     </div>
+
+    {back && <p className="mt-2 text-[#07564c]">Change only what you need. Planning creates a new trip and keeps the original.</p>}
+    {saved !== null && <p role="status" className="mt-1 text-sm text-[#4e615b]">
+      {saved ? 'Draft saved on this device for 24 hours or until sign-out. Confirm permissions again before planning.'
+        : 'Local storage unavailable. Your edits may be lost when you leave.'}
+    </p>}
 
     {(errorList.length > 0 || formError) && (
       <div ref={summaryRef} tabIndex={-1} role="alert" className="mt-4 rounded-xl border-2 border-[#8f2632] bg-[#fdf1f2] p-4">
@@ -509,6 +566,10 @@ export default function TripInputPage() {
         <button type="submit" className={primary} disabled={busy !== null || running}>
           {busy === 'confirm' ? 'Confirming…' : 'Confirm and plan'}
         </button>
+
+        {back && <Link to={back} className={`${secondary} text-center`}>
+          {saved ? 'Keep draft and go back' : 'Back to original plan'}
+        </Link>}
 
         {confirmed && <p role="status" className="text-sm text-[#4e615b]">
           Inputs confirmed (version {confirmed.version_num}).

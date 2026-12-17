@@ -93,8 +93,25 @@ def get_confirmed_input(
             "message": "The confirmed inputs have changed.",
             "field": "input_version_id",
         })
+    return _input_fields(row)
+
+
+def get_version_input(db: Session, user_id: str, trip_id: str, version_id: str) -> dict[str, Any]:
+    require_owned_trip(db, user_id, trip_id)
+    row = db.scalar(select(TripInputVersion).join(
+        ItineraryVersion, ItineraryVersion.input_version_id == TripInputVersion.id,
+    ).where(
+        ItineraryVersion.id == version_id, ItineraryVersion.trip_id == trip_id,
+        TripInputVersion.trip_id == trip_id, TripInputVersion.status == "confirmed",
+    ))
+    if row is None:
+        raise not_found("Version")
+    return {**_input_fields(row), "raw_goal": row.raw_goal}
+
+
+def _input_fields(row: TripInputVersion) -> dict[str, Any]:
     return {
-        "trip_id": trip_id, "input_version_id": row.id, "version_num": row.version_num,
+        "trip_id": row.trip_id, "input_version_id": row.id, "version_num": row.version_num,
         "status": row.status, "origin": row.origin, "destination": row.destination,
         "start_date": row.start_date.isoformat(), "end_date": row.end_date.isoformat(),
         "timezone": row.timezone, "budget_amount": row.budget_amount, "currency": row.currency,

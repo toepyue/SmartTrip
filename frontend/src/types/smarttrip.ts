@@ -156,6 +156,10 @@ export interface ConfirmTripRequest {
   fixed_events: FixedEvent[]
 }
 
+export interface VersionInput extends ConfirmTripRequest, ConfirmTripResponse {
+  raw_goal: string | null
+}
+
 export interface ConfirmTripResponse {
   trip_id: string
   input_version_id: string
