@@ -71,17 +71,18 @@ def test_rename_trip_survives_confirmation(trip, tokyo_examples):
     path = f"/api/v1/trips/{trip_id}"
     confirm = tokyo_examples["confirm_request"]
     expected = {"id": trip_id, "title": "东京出差"}
+    dates = {"start_date": confirm["start_date"], "end_date": confirm["end_date"]}
     response = client.patch(path, json={"title": "  东京出差  "})
     assert response.status_code == 200 and response.json() == expected
     client.post(f"{path}/inputs/confirm", json=confirm).raise_for_status()
-    assert client.get(path).json() == expected
+    assert client.get(path).json() == {**expected, **dates}
     previous = client.get(f"{path}/inputs/current").raise_for_status().json()
     expected["title"] = "旅" * 80
     client.patch(path, json={"title": expected["title"]}).raise_for_status()
     assert client.get(f"{path}/inputs/current").json() == previous
     client.post(f"{path}/inputs/confirm", json=confirm).raise_for_status()
-    assert client.get("/api/v1/trips").json() == [expected]
-    assert client.get(path).json() == expected
+    assert client.get("/api/v1/trips").json() == [{**expected, **dates}]
+    assert client.get(path).json() == {**expected, **dates}
 
 
 def test_default_title_follows_confirmed_destination(trip, tokyo_examples):

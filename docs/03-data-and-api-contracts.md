@@ -25,7 +25,7 @@
 | `GET /api/v1/auth/me` | 200，当前账号 | 401 AUTH_REQUIRED |
 | `POST /api/v1/auth/logout` | 204，撤销当前会话并清除 Cookie | 重复退出也返回 204 |
 
-浏览器随请求发送 HttpOnly Cookie（路径 `/api`、SameSite=Lax，HTTPS 下启用 Secure）。会话有效七天。服务端从 Cookie 得到用户 ID，持久层按 `owner_user_id` 过滤。所有行程读写、版本、运行、导出都应复用此检查。现已实现 `GET /api/v1/trips`（个人行程数组）与 `GET /api/v1/trips/{trip_id}`（单条），每项含 `id`、`title`。缺有效会话返回 401，其他账号的行程与不存在的行程均返回 404。
+浏览器随请求发送 HttpOnly Cookie（路径 `/api`、SameSite=Lax，HTTPS 下启用 Secure）。会话有效七天。服务端从 Cookie 得到用户 ID，持久层按 `owner_user_id` 过滤。所有行程读写、版本、运行、导出都应复用此检查。现已实现 `GET /api/v1/trips`（个人行程数组）与 `GET /api/v1/trips/{trip_id}`（单条），每项含 `id`、`title`、`start_date`、`end_date`（`YYYY-MM-DD`）。日期取已接受方案所对应的输入版本；没有已接受方案时取最新确认的输入；尚未确认输入时两者均为 `null`。缺有效会话返回 401，其他账号的行程与不存在的行程均返回 404。
 
 **行程改名（My trips，P2 → 前端）**
 

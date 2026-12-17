@@ -6,6 +6,7 @@ from zoneinfo import ZoneInfo
 from fastapi import APIRouter, Depends, Response
 from pydantic import BaseModel, ConfigDict, StrictBool, StringConstraints
 from sqlalchemy import select
+from sqlalchemy.orm import Session
 
 from app.api.deps import CurrentUser, DB, owned_trip
 from app.api.trip_inputs import (
@@ -22,7 +23,7 @@ from app.api.trip_inputs import (
     invalid_input,
     tokyo_fixture,
 )
-from app.db.models import AuditLog, Trip
+from app.db.models import AuditLog, ItineraryVersion, Trip, TripInputVersion
 from app.db.repository import confirm_input, get_confirmed_input, get_version_input, lock_owned_trip
 from app.services.goal_extractor import extract_goal
 
@@ -33,6 +34,35 @@ class TripSummary(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: str
     title: str
+
+
+class TripListItem(TripSummary):
+    start_date: date | None = None
+    end_date: date | None = None
+
+
+def summarize_trips(db: Session, trips: list[Trip]) -> list[TripListItem]:
+    """Attach dates: the accepted plan's inputs if any, otherwise the latest confirmed inputs."""
+    accepted_ids = [t.current_accepted_version_id for t in trips if t.current_accepted_version_id]
+    accepted_inputs = dict(db.execute(
+        select(ItineraryVersion.id, ItineraryVersion.input_version_id).where(ItineraryVersion.id.in_(accepted_ids))
+    ).all()) if accepted_ids else {}
+    input_for = {
+        t.id: accepted_inputs.get(t.current_accepted_version_id) or t.current_input_version_id for t in trips
+    }
+    wanted = [i for i in input_for.values() if i]
+    dates = {
+        row.id: (row.start_date, row.end_date)
+        for row in db.execute(
+            select(TripInputVersion.id, TripInputVersion.start_date, TripInputVersion.end_date)
+            .where(TripInputVersion.id.in_(wanted))
+        )
+    } if wanted else {}
+    items = []
+    for t in trips:
+        start, end = dates.get(input_for[t.id], (None, None))
+        items.append(TripListItem(id=t.id, title=t.title, start_date=start, end_date=end))
+    return items
 
 
 class RenameTrip(BaseModel):
@@ -86,14 +116,15 @@ def create_trip(data: CreateTrip, db: DB, user: CurrentUser):
     return result
 
 
-@router.get("", response_model=list[TripSummary])
+@router.get("", response_model=list[TripListItem])
 def list_trips(db: DB, user: CurrentUser):
-    return db.scalars(select(Trip).where(Trip.owner_user_id == user.id).order_by(Trip.title, Trip.id)).all()
+    trips = db.scalars(select(Trip).where(Trip.owner_user_id == user.id).order_by(Trip.title, Trip.id)).all()
+    return summarize_trips(db, list(trips))
 
 
-@router.get("/{trip_id}", response_model=TripSummary)
-def read_trip(trip: Annotated[Trip, Depends(owned_trip)]):
-    return trip
+@router.get("/{trip_id}", response_model=TripListItem)
+def read_trip(db: DB, trip: Annotated[Trip, Depends(owned_trip)]):
+    return summarize_trips(db, [trip])[0]
 
 
 @router.patch("/{trip_id}", response_model=TripSummary)
