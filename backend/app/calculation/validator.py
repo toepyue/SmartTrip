@@ -123,9 +123,11 @@ def validate_itinerary(
     else:
         status = "Valid against evidence"
 
-    input_hash = hashlib.sha256(
-        _canonical_json(request.model_dump(mode="json")).encode("utf-8")
-    ).hexdigest()
+    payload = request.model_dump(mode="json")
+    if request.schedule.consecutive_lodging_nights is None:
+        # Keep existing hashes stable for callers supplying per-night evidence.
+        payload["schedule"].pop("consecutive_lodging_nights", None)
+    input_hash = hashlib.sha256(_canonical_json(payload).encode("utf-8")).hexdigest()
 
     return ValidateItineraryResponse(
         status=status,

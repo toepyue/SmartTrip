@@ -98,7 +98,7 @@ export default function App() {
     {error && <p className="account-error mx-[5vw] mt-3" role="alert">{error}</p>}
     <main className="trip-content" id="content" tabIndex={-1}>
       <Routes>
-        <Route path="/" element={<TripsListPage />} />
+        <Route path="/" element={<TripsListPage accountId={account.id} />} />
         <Route path="/trips/new" element={<TripInputPage accountId={account.id} />} />
         <Route path="/trips/:id/plan-again/:versionId" element={<TripInputPage accountId={account.id} />} />
         <Route path="/flights" element={<LiveFlightPage />} />

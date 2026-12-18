@@ -459,7 +459,7 @@ export default function ProactiveAgentModal() {
 
           {inlineMode === 'dates' && session && (
             <form onSubmit={submitInlineDates} className="agent-adjust">
-              <p>{en ? 'Choose new travel dates (1–7 days)' : '选择新的出行日期（1–7 天）'}</p>
+              <p>{en ? 'Choose new travel dates' : '选择新的出行日期'}</p>
               <div className="agent-dates">
                 <label>
                   {en ? 'Start date' : '出发日期'}

@@ -58,7 +58,7 @@ def test_live_search_consent_replay_and_version(client, travel, monkeypatch):
     def answer(req, _provider):
         data = json.loads(req.data)
         prompts.append(data["messages"][-1]["content"])
-        day = json.loads(prompts[-1])["pairs"][0]["free_days"][0]
+        day = json.loads(prompts[-1])["pairs"][0]["free_days"]["first"]
         return {"choices": [{"finish_reason": "stop", "message": {"content": json.dumps({
             "pair": 0, "ideas": [{"day": day, "activity": "Visit a park"}]})}}]}
     monkeypatch.setattr(llm_planner, "provider_json", answer)
@@ -135,7 +135,7 @@ def test_agent_clarifies_then_plans_and_replays(client, travel, monkeypatch):
             answer = {k: travel[k] for k in ("origin", "destination", "start_date")}
         else:
             assert payload["known"]["origin"] == travel["origin"]
-            assert payload["last_question"] == "你希望哪一天从目的地启程返回？"
+            assert payload["last_question"] == "When would you like to fly back?"
             answer = {"end_date": travel["end_date"], "preference": "lowest_fare"}
         return {"choices": [{"finish_reason": "stop", "message": {"content": json.dumps(answer)}}]}
 
@@ -160,7 +160,7 @@ def test_agent_no_matching_budget_preserves_details(client, travel, monkeypatch)
                         lambda *_: json.dumps({**travel, "fare_limit_cny": 1000, "nonstop_only": True}))
     response = agent_turn(client, "上海到纽约，往返机票总共不超过一千元，只要直飞").raise_for_status().json()
     assert response["kind"] == "clarification" and response["context"]["fare_limit_cny"] == 1000
-    assert "报价" in response["question"] and len(queries) == 2
+    assert "round-trip fares" in response["question"] and len(queries) == 2
     assert client.get("/api/v1/trips").json() == []
 
 
@@ -168,3 +168,52 @@ def test_agent_missing_model_reports_configuration(client, monkeypatch):
     monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
     response = agent_turn(client, "从上海去纽约")
     assert response.status_code == 503 and response.json()["error"]["code"] == "MODEL_NOT_CONFIGURED"
+    assert "DeepSeek is not configured" in response.json()["error"]["message"]
+
+
+def test_agent_asks_in_english_even_when_model_mirrors_chinese(client, monkeypatch):
+    def clarify(instructions, payload):
+        assert "question in English" in instructions
+        assert payload["message"] == "去纽约"
+        return json.dumps({"destination": "New York", "question": "从哪里出发？"})
+
+    monkeypatch.setattr("app.agent.flight_intent.ask_deepseek", clarify)
+    result = agent_turn(client, "去纽约").raise_for_status().json()
+    assert result["question"] == "Which city or airport are you flying from?"
+    assert result["context"]["destination"] == "New York"
+
+
+def test_agent_long_trip_allows_suggestions_beyond_first_week(client, travel, monkeypatch):
+    calls = stub_search(monkeypatch)
+    start = date.fromisoformat(travel["start_date"])
+    end = start + timedelta(days=60)
+    monkeypatch.setattr("app.agent.flight_intent.ask_deepseek",
+                        lambda *_: json.dumps({**travel, "end_date": str(end)}))
+
+    def suggest(instructions, payload):
+        assert "in English" in instructions
+        window = payload["pairs"][0]["free_days"]
+        assert window == {"first": str(start + timedelta(days=1)), "last": str(end - timedelta(days=1))}
+        return json.dumps({"pair": 0, "ideas": [{"day": window["last"], "activity": "Visit a museum"}]})
+
+    monkeypatch.setattr(llm_planner, "ask_deepseek", suggest)
+    result = agent_turn(client, "Fly from Shanghai to New York for two months").raise_for_status().json()
+    assert result["kind"] == "planned"
+    assert [q["outbound_date"][0] for q in calls] == [str(start), str(end)]
+    version = client.get(f"/api/v1/trips/{result['trip_id']}/versions/{result['version_id']}").raise_for_status().json()
+    assert version["validation"]["day_ideas"][0]["day"] == str(end - timedelta(days=1))
+
+
+def test_reversed_dates_skip_search(client, travel, monkeypatch):
+    calls = stub_search(monkeypatch)
+    result = request_plan(client, {**travel, "start_date": travel["end_date"], "end_date": travel["start_date"]})
+    assert result.status_code == 422 and result.json()["error"]["code"] == "TRIP_DATES"
+    assert not calls
+
+
+def test_agent_rejects_suggestion_on_return_day(client, travel, monkeypatch):
+    stub_search(monkeypatch)
+    monkeypatch.setattr(llm_planner, "ask_deepseek", lambda *_: json.dumps({
+        "pair": 0, "ideas": [{"day": travel["end_date"], "activity": "Visit a museum"}]}))
+    result = request_plan(client, {**travel, "model_consent": True})
+    assert result.status_code == 502 and result.json()["error"]["code"] == "INVALID_MODEL_PLAN"

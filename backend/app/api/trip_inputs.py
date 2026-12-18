@@ -154,14 +154,14 @@ def _extract_demo_fields(goal: str) -> dict:
             start, end = map(date.fromisoformat, dates)
         except ValueError:
             return fields
-        if 0 <= (end - start).days <= 6:
+        if start <= end:
             fields.update(start_date=dates[0], end_date=dates[1])
     return fields
 
 
 def confirmed_fields(data: ConfirmTrip) -> dict:
-    if not 0 <= (data.end_date - data.start_date).days <= 6:
-        raise invalid_input("end_date", "The trip must span 1 to 7 days, including both dates.")
+    if data.end_date < data.start_date:
+        raise invalid_input("end_date", "End date must be on or after the start date.")
     if re.search(r"[/;、]|\s+(?:or|and)\s+|(?:或者|以及)", data.destination, re.IGNORECASE):
         raise invalid_input("destination", "Choose a single destination.")
     try:
@@ -179,8 +179,11 @@ def confirmed_fields(data: ConfirmTrip) -> dict:
             raise invalid_input("fixed_events", "Use a valid IANA time zone for each event.") from exc
         if item.id in seen or item.start_utc >= item.end_utc:
             raise invalid_input("fixed_events", "Events need unique IDs and an end after their start.")
-        local_start = item.start_utc.astimezone(trip_zone).date()
-        local_end = (item.end_utc - timedelta(microseconds=1)).astimezone(trip_zone).date()
+        try:
+            local_start = item.start_utc.astimezone(trip_zone).date()
+            local_end = (item.end_utc - timedelta(microseconds=1)).astimezone(trip_zone).date()
+        except OverflowError as exc:
+            raise invalid_input("fixed_events", "Event time is outside the local calendar.") from exc
         if local_start < data.start_date or local_end > data.end_date:
             raise invalid_input("fixed_events", "Fixed events must be inside the trip dates.")
         if previous_end is not None and item.start_utc < previous_end:

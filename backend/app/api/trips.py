@@ -5,7 +5,7 @@ from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, Response
 from pydantic import BaseModel, ConfigDict, StrictBool, StringConstraints
-from sqlalchemy import select
+from sqlalchemy import delete, select
 
 from app.api.deps import CurrentUser, DB, owned_trip
 from app.api.trip_inputs import (
@@ -22,7 +22,7 @@ from app.api.trip_inputs import (
     invalid_input,
     tokyo_fixture,
 )
-from app.db.models import AuditLog, Trip
+from app.db.models import AgentSession, AuditLog, Trip
 from app.db.repository import confirm_input, get_confirmed_input, get_version_input, lock_owned_trip
 from app.services.goal_extractor import extract_goal
 
@@ -166,6 +166,11 @@ def _calendar_preview(confirmed: dict) -> list[dict]:
 def delete_trip(db: DB, trip: Annotated[Trip, Depends(owned_trip)], confirm: bool = False):
     if not confirm:
         raise invalid_input("confirm", "Confirm that you want to delete this trip.")
+    # The existing FK would detach these sessions and preserve their drafts and messages.
+    db.execute(delete(AgentSession).where(
+        AgentSession.trip_id == trip.id,
+        AgentSession.owner_user_id == trip.owner_user_id,
+    ))
     db.delete(trip)
     db.commit()
     return Response(status_code=204)

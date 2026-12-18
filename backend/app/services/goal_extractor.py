@@ -67,7 +67,7 @@ Rules:
 - Tolerate user typos, informal shorthand, and missing spaces around punctuation/dates (e.g. "from2027-01-18" -> start_date "2027-01-18", "busget"/"buget" -> budget, "40000.Show" -> budget 40000 + next sentence, "have a meet at 01-20 11:00-14:00" -> fixed event "Meeting" on 2027-01-20 11:00-14:00).
 - Normalize origin and destination city names to canonical English city names when obvious (e.g. 上海->Shanghai, 纽约->New York, 伦敦->London, 东京->Tokyo).
 - Single destination only: if the user mentions multiple alternative destinations (e.g. "Tokyo or Osaka" / "东京或大阪"), set destination to null.
-- Dates: resolve relative/partial/short numeric dates (like "Dec 20 for 3 days", "01-20", "1/20", or "12月20日玩3天") using the trip's year when known, otherwise the provided reference date; "3 days" inclusive means end_date = start_date + 2 days. Keep trip length 1 to 7 days inclusive.
+- Dates: resolve relative/partial/short numeric dates (like "Dec 20 for 3 days", "01-20", "1/20", or "12月20日玩3天") using the trip's year when known, otherwise the provided reference date. Preserve the full requested duration, including across months and years. Count both dates for days (N days ends N-1 days after departure, N nights ends N days after departure). Never shorten a trip.
 - Timezone: infer the destination's IANA timezone (e.g. "Europe/London", "America/New_York", "Asia/Tokyo").
 - Budget: numeric string without commas or symbols (e.g. "20000.00"). Map RMB/yuan/元/人民币->CNY, $/dollars->USD, £/pounds->GBP, €/euros->EUR, yen/日元->JPY.
 - Fixed events: extract ANY dated and timed meetings ("meet"/"meeting"), museum/attraction visits, conferences, or appointments with local 24h HH:MM times (e.g. "Visit The Met Fifth Avenue on Jan 20 11:00-13:00", "have a meet at 01-20 11:00-14:00", "client meeting on Dec 21 10:00-11:30 at Canary Wharf"). If only a start time is stated (e.g. "meeting at 10am"), assume a 1-hour duration. Set location to null if no venue was mentioned.
@@ -140,11 +140,15 @@ def _local_to_utc_iso(day: date, hhmm: str, tz_name: str) -> str | None:
     dt0 = datetime(day.year, day.month, day.day, hour, minute, tzinfo=zone, fold=0)
     dt1 = datetime(day.year, day.month, day.day, hour, minute, tzinfo=zone, fold=1)
     # Reject nonexistent or ambiguous local times around DST transitions.
-    if dt0.astimezone(dt_timezone.utc).astimezone(zone).replace(tzinfo=None) != dt0.replace(tzinfo=None):
+    try:
+        utc = dt0.astimezone(dt_timezone.utc)
+    except OverflowError:
+        return None
+    if utc.astimezone(zone).replace(tzinfo=None) != dt0.replace(tzinfo=None):
         return None
     if dt0.utcoffset() != dt1.utcoffset():
         return None
-    return dt0.astimezone(dt_timezone.utc).isoformat().replace("+00:00", "Z")
+    return utc.isoformat().replace("+00:00", "Z")
 
 
 def _normalize_fixed_events(
@@ -206,8 +210,8 @@ def _validate_extracted_payload(data: dict[str, Any], warnings: list[str]) -> Tr
 
     start = _normalize_date(data.get("start_date"))
     end = _normalize_date(data.get("end_date"))
-    if start and end and not (0 <= (end - start).days <= 6):
-        warnings.append("Extracted dates span outside 1–7 days; please adjust start and end dates.")
+    if start and end and end < start:
+        warnings.append("End date must be on or after the start date.")
         start = None
         end = None
 
@@ -245,14 +249,31 @@ _MONTH_TOKEN_RE = (
     r"Aug(?:ust)?|Sep(?:t|tember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)"
 )
 _WEEKDAY_RE = r"(?:(?:Mon|Tue(?:s)?|Wed(?:nes)?|Thu(?:rs)?|Fri|Sat(?:ur)?|Sun)(?:day)?\.?,?\s+)?"
+_DURATION = r"(?<![\d.+-])([1-9][0-9]*)\s*(days?\b|nights?\b|天|晚)"
+_ISO_DURATION_RE = re.compile(
+    rf"(?<!\d)(\d{{4}}-\d{{2}}-\d{{2}})\s*(?:for|玩|住|共)?\s*{_DURATION}", re.I,
+)
 _MONTH_DAY_DURATION_RE = re.compile(
-    rf"\b({_MONTH_TOKEN_RE})\s+(\d{{1,2}})(?:st|nd|rd|th)?\s+for\s+([1-7])\s+(days?|nights?)\b",
+    rf"\b({_MONTH_TOKEN_RE})\s+(\d{{1,2}})(?:st|nd|rd|th)?\s+for\s+{_DURATION}",
     re.IGNORECASE,
+)
+_ZH_DURATION_RE = re.compile(
+    rf"(?:(\d{{4}})年)?(\d{{1,2}})月(\d{{1,2}})[日号]?.*?{_DURATION}"
 )
 _TIME_RANGE_RE = re.compile(
     r"(?<!\d)([01]?\d|2[0-3]):([0-5]\d)\s*(?:-|–|—|to)\s*([01]?\d|2[0-3]):([0-5]\d)(?!\d)",
     re.IGNORECASE,
 )
+
+
+def _set_duration_dates(fields: dict[str, Any], start: date, count: str, unit: str) -> None:
+    """Retain the start and ask for an end date if the result is outside the calendar."""
+    fields["start_date"] = start.isoformat()
+    if len(count) > len(str(date.max.toordinal())):
+        return
+    nights = int(count) - int(unit.casefold() in {"day", "days", "天"})
+    if 0 <= nights <= (date.max - start).days:
+        fields["end_date"] = (start + timedelta(days=nights)).isoformat()
 
 
 def _resolve_month_day(month: int, day: int, today: date) -> date | None:
@@ -644,8 +665,8 @@ def _rule_extract_english(goal: str, today: date) -> dict[str, Any]:
         fields["currency"] = _normalize_currency(m_num_first.group(3))
 
     # 3) Dates: explicit range or start + duration BEFORE loose multi-date matching
-    iso_pair = re.search(r"\b(\d{4}-\d{2}-\d{2})\s*(?:to|until|-|–|—|~|至|到)\s*(\d{4}-\d{2}-\d{2})\b", goal, re.IGNORECASE)
-    iso_dates = re.findall(r"\b(\d{4}-\d{2}-\d{2})\b", goal)
+    iso_pair = re.search(r"(?<!\d)(\d{4}-\d{2}-\d{2})\s*(?:to|until|-|–|—|~|至|到)\s*(\d{4}-\d{2}-\d{2})(?!\d)", goal, re.IGNORECASE)
+    iso_dates = re.findall(r"(?<!\d)(\d{4}-\d{2}-\d{2})(?!\d)", goal)
     zh_full = re.search(
         r"(\d{4})年(\d{1,2})月(\d{1,2})[日号]?\s*(?:到|至|-|~|—)\s*"
         r"(?:(\d{4})年)?(\d{1,2})月(\d{1,2})[日号]?", goal,
@@ -657,6 +678,9 @@ def _rule_extract_english(goal: str, today: date) -> dict[str, Any]:
         fields["end_date"] = f"{end_year}-{int(m2):02d}-{int(d2):02d}"
     elif iso_pair:
         fields["start_date"], fields["end_date"] = iso_pair.group(1), iso_pair.group(2)
+    elif iso_duration := _ISO_DURATION_RE.search(goal):
+        if start_d := _normalize_date(iso_duration.group(1)):
+            _set_duration_dates(fields, start_d, iso_duration.group(2), iso_duration.group(3))
     elif len(iso_dates) >= 2:
         fields["start_date"], fields["end_date"] = iso_dates[0], iso_dates[1]
     else:
@@ -668,16 +692,13 @@ def _rule_extract_english(goal: str, today: date) -> dict[str, Any]:
             re.IGNORECASE,
         )
         m_zh_range = re.search(r"(\d{1,2})月(\d{1,2})[日号]?\s*(?:到|至|-|~|—)\s*(\d{1,2})月(\d{1,2})[日号]?", goal)
-        m_zh_dur = re.search(r"(\d{1,2})月(\d{1,2})[日号]?.*?(?:玩|住|行程|共)?\s*([1-7])\s*(天|晚)", goal)
+        m_zh_dur = _ZH_DURATION_RE.search(goal)
+        duration = re.search(_DURATION, goal, re.IGNORECASE)
 
         if m_md_dur:
             start_d = _resolve_month_day(_MONTHS[m_md_dur.group(1).lower()], int(m_md_dur.group(2)), today)
             if start_d:
-                fields["start_date"] = start_d.isoformat()
-                cnt = int(m_md_dur.group(3))
-                unit = m_md_dur.group(4).lower()
-                delta = cnt - 1 if unit.startswith("day") else cnt
-                fields["end_date"] = (start_d + timedelta(days=delta)).isoformat()
+                _set_duration_dates(fields, start_d, m_md_dur.group(3), m_md_dur.group(4))
         elif m_md_range:
             d1 = _resolve_month_day(_MONTHS[m_md_range.group(1).lower()], int(m_md_range.group(2)), today)
             d2 = _resolve_month_day(_MONTHS[m_md_range.group(3).lower()], int(m_md_range.group(4)), d1 or today)
@@ -689,24 +710,17 @@ def _rule_extract_english(goal: str, today: date) -> dict[str, Any]:
             if d1 and d2:
                 fields["start_date"], fields["end_date"] = d1.isoformat(), d2.isoformat()
         elif m_zh_dur:
-            d1 = _resolve_month_day(int(m_zh_dur.group(1)), int(m_zh_dur.group(2)), today)
+            year, month, day, count, unit = m_zh_dur.groups()
+            d1 = (_normalize_date(f"{year}-{int(month):02d}-{int(day):02d}") if year
+                  else _resolve_month_day(int(month), int(day), today))
             if d1:
-                cnt = int(m_zh_dur.group(3))
-                delta = cnt - 1 if m_zh_dur.group(4) == "天" else cnt
-                fields["start_date"] = d1.isoformat()
-                fields["end_date"] = (d1 + timedelta(days=delta)).isoformat()
+                _set_duration_dates(fields, d1, count, unit)
         elif len(iso_dates) == 1:
             d1 = _normalize_date(iso_dates[0])
             if d1:
                 fields["start_date"] = d1.isoformat()
-                m_days = re.search(r"\b(?:for\s+)?([1-7])\s+days?\b|([1-7])\s*天", goal, re.IGNORECASE)
-                m_nights = re.search(r"\b(?:for\s+)?([1-6])\s+nights?\b|([1-6])\s*晚", goal, re.IGNORECASE)
-                if m_days:
-                    cnt = int(m_days.group(1) or m_days.group(2))
-                    fields["end_date"] = (d1 + timedelta(days=cnt - 1)).isoformat()
-                elif m_nights:
-                    cnt = int(m_nights.group(1) or m_nights.group(2))
-                    fields["end_date"] = (d1 + timedelta(days=cnt)).isoformat()
+                if duration:
+                    _set_duration_dates(fields, d1, *duration.groups())
         else:
             # Strip clauses that carry a clock time so event dates aren't mistaken for trip range
             non_event_goal = re.sub(
@@ -729,12 +743,8 @@ def _rule_extract_english(goal: str, today: date) -> dict[str, Any]:
                 fields["end_date"] = resolved[1].isoformat()
             elif len(resolved) == 1:
                 fields["start_date"] = resolved[0].isoformat()
-                m_days = re.search(r"\b(?:for\s+)?([1-7])\s+days?\b", goal, re.IGNORECASE)
-                m_nights = re.search(r"\b(?:for\s+)?([1-6])\s+nights?\b", goal, re.IGNORECASE)
-                if m_days:
-                    fields["end_date"] = (resolved[0] + timedelta(days=int(m_days.group(1)) - 1)).isoformat()
-                elif m_nights:
-                    fields["end_date"] = (resolved[0] + timedelta(days=int(m_nights.group(1)))).isoformat()
+                if duration:
+                    _set_duration_dates(fields, resolved[0], *duration.groups())
 
     # 4) Rich preferences
     fields["preferences"] = _extract_rule_preferences(goal)
@@ -774,11 +784,11 @@ def _extract_with_explicit_constraints(
     goal: str, data: dict[str, Any], today: date, warnings: list[str],
 ) -> TripDraft:
     """Apply explicit trip duration and timed commitments at extraction, before review."""
-    if _MONTH_DAY_DURATION_RE.search(goal):
+    if _MONTH_DAY_DURATION_RE.search(goal) or _ZH_DURATION_RE.search(goal) or _ISO_DURATION_RE.search(goal):
         # E.g. Dec 20 for three days includes Dec 20, even with a meeting on Dec 21.
         dates = _rule_extract_english(goal, today)
-        if dates.get("start_date") and dates.get("end_date"):
-            data = {**data, "start_date": dates["start_date"], "end_date": dates["end_date"]}
+        if dates.get("start_date"):
+            data = {**data, "start_date": dates["start_date"], "end_date": dates.get("end_date")}
 
     draft = _resolve_destination_choice(goal, data, warnings)
     if draft.timezone and _TIME_RANGE_RE.search(goal):

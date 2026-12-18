@@ -42,7 +42,7 @@ def test_at01_draft_confirm_and_reconfirm(trip, database, tokyo_examples):
         assert db.scalar(select(func.count()).select_from(TripInputVersion)) == 0
 
     confirm = tokyo_examples["confirm_request"]
-    bad = client.post(f"{path}/confirm", json={**confirm, "end_date": "2026-11-23"})
+    bad = client.post(f"{path}/confirm", json={**confirm, "end_date": "2026-11-15"})
     assert bad.status_code == 400 and bad.json()["error"]["field"] == "end_date"
     bad_zone = client.post(f"{path}/confirm", json={**confirm, "timezone": "Tokyo"})
     assert bad_zone.status_code == 400 and bad_zone.json()["error"]["field"] == "timezone"
@@ -63,6 +63,19 @@ def test_at01_draft_confirm_and_reconfirm(trip, database, tokyo_examples):
             get_confirmed_input(db, user_id, trip_id, first_id)
         assert error.value.status_code == 409
         assert error.value.detail["code"] == "INPUT_VERSION_CONFLICT"
+
+
+@pytest.mark.parametrize("end_date", ["2026-11-16", "2026-11-23", "2027-11-16", "9999-12-31"])
+def test_draft_confirm_and_reload_ordered_dates(trip, tokyo_examples, end_date):
+    client, _, _ = trip
+    created = client.post("/api/v1/trips", json={
+        "raw_goal": f"Shanghai to Tokyo 2026-11-16 to {end_date}",
+    }).raise_for_status().json()
+    assert created["draft"]["end_date"] == end_date
+    path = f"/api/v1/trips/{created['trip_id']}/inputs"
+    confirm = {**tokyo_examples["confirm_request"], "end_date": end_date, "fixed_events": []}
+    client.post(f"{path}/confirm", json=confirm).raise_for_status()
+    assert client.get(f"{path}/current").raise_for_status().json()["end_date"] == end_date
 
 
 def test_rename_trip_survives_confirmation(trip, tokyo_examples):

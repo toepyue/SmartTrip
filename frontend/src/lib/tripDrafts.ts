@@ -8,11 +8,21 @@ export function draftKey(account: string, trip: string, version: string) {
   return prefix + JSON.stringify([account, trip, version])
 }
 
-// Only remove SmartTrip drafts. Storage may be unavailable in private browsing.
 export function clearDrafts(expiredOnly = false) {
+  removeDrafts(prefix, expiredOnly)
+}
+
+export function clearTripDrafts(account: string, trip: string) {
+  // Match every version and preference suffix, including the comma after the
+  // exact trip ID so a similarly named trip cannot match.
+  removeDrafts(prefix + JSON.stringify([account, trip]).slice(0, -1) + ',', false)
+}
+
+// Only remove SmartTrip drafts. Storage may be unavailable in private browsing.
+function removeDrafts(keyPrefix: string, expiredOnly: boolean) {
   try {
     for (const key of Object.keys(localStorage)) {
-      if (!key.startsWith(prefix)) continue
+      if (!key.startsWith(keyPrefix)) continue
       if (expiredOnly) {
         try { if (JSON.parse(localStorage.getItem(key) ?? 'null')?.expires > Date.now()) continue }
         catch { /* discard unreadable drafts */ }

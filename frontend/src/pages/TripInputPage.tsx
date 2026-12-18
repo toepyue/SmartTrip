@@ -22,7 +22,6 @@ import {
   applyDraft, emptyForm, FIELD_LABEL, newEventRow, SERVER_FIELD, validateTripForm,
 } from '../lib/tripValidation'
 import type { EventRow, FieldErrors, TripForm } from '../lib/tripValidation'
-import { tripIdeas } from '../lib/tripIdeas'
 import './TripInputPage.css'
 
 const input = 'plan-input'
@@ -101,7 +100,7 @@ function TripOverview({ form }: { form: TripForm }) {
     <div className="plan-ticket-row">
       <CalendarDays size={16} aria-hidden="true" />
       {startDate && endDate && Number.isFinite(days)
-        ? <span>{formatDate(startDate)} – {formatDate(endDate)} · {days > 0 && days <= 7
+        ? <span>{formatDate(startDate)} – {formatDate(endDate)} · {days > 0
             ? `${days} ${days === 1 ? 'day' : 'days'}` : 'Check dates'}</span>
         : 'Dates to be set'}
     </div>
@@ -122,13 +121,7 @@ export default function TripInputPage({ accountId }: { accountId: string }) {
 function TripEditor({ storageKey, accountId }: { storageKey: string; accountId: string }) {
   const { id, versionId } = useParams()
   const back = id && versionId ? `/trips/${encodeURIComponent(id)}?version=${encodeURIComponent(versionId)}` : null
-  const { state } = useLocation()
-  const [initial] = useState(() => {
-    const saved = loadForm(storageKey)
-    if (saved || back) return saved
-    const idea = tripIdeas.find(item => item.destination === state?.idea)
-    return idea ? { ...emptyForm, ...idea, timezone: CITY_TIMEZONES[idea.destination.toLowerCase()] } : null
-  })
+  const [initial] = useState(() => loadForm(storageKey))
   const [form, setForm] = useState<TripForm>(initial ?? emptyForm)
   const autoTzRef = useRef(initial && CITY_TIMEZONES[initial.destination.trim().toLowerCase()] === initial.timezone
     ? initial.timezone : '')
@@ -438,7 +431,7 @@ function TripEditor({ storageKey, accountId }: { storageKey: string; accountId: 
       <div>
         <h1>{back ? 'Plan again' : 'Plan a trip'}</h1>
         <p>{back ? 'Change your details to create a new trip. Your original plan stays saved.'
-          : 'Plan 1–7 days in one destination for one traveller.'}</p>
+          : 'Plan a trip to one destination for one traveller.'}</p>
       </div>
       <div className="plan-status">
         {isLive && <span><span className="plan-dot" />Live quotes</span>}
@@ -514,7 +507,7 @@ function TripEditor({ storageKey, accountId }: { storageKey: string; accountId: 
               <input {...describe('start_date', fieldError('start_date'))} type="date" className={input}
                 value={form.startDate} onChange={e => update('startDate', e.target.value)} />
             </Field>
-            <Field id="end_date" label="End date" hint="1–7 days, including both dates." error={fieldError('end_date')}>
+            <Field id="end_date" label="End date" hint="Both travel dates count toward your trip." error={fieldError('end_date')}>
               <input {...describe('end_date', fieldError('end_date'), true)} type="date" className={input}
                 min={form.startDate || undefined} value={form.endDate} onChange={e => update('endDate', e.target.value)} />
             </Field>

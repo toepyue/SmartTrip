@@ -277,13 +277,13 @@ class DayIdea(BaseModel):
 class FlightChoice(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     pair: int
-    ideas: list[DayIdea] = Field(max_length=7)
+    ideas: list[DayIdea]
 
 
 def ask_deepseek(instructions: str, payload: dict) -> str:
     key = os.getenv("DEEPSEEK_API_KEY")
     if not key:
-        raise ProviderError("MODEL_NOT_CONFIGURED", "服务器尚未配置 DeepSeek，暂时无法使用智能规划。")
+        raise ProviderError("MODEL_NOT_CONFIGURED", "Flight chat is unavailable because DeepSeek is not configured.")
     body = dict(model=os.getenv("DEEPSEEK_MODEL") or "deepseek-flash", stream=False,
                 thinking={"type": "disabled"}, max_tokens=650, response_format={"type": "json_object"},
                 messages=[{"role": "system", "content": instructions}, {"role": "user", "content":
@@ -300,14 +300,15 @@ def ask_deepseek(instructions: str, payload: dict) -> str:
             raise ValueError("Invalid content")
         return content
     except (IndexError, KeyError, TypeError, ValueError):
-        raise ProviderError("INVALID_MODEL_RESPONSE", "DeepSeek 未返回完整结果，请重试。", 502) from None
+        raise ProviderError("INVALID_MODEL_RESPONSE", "DeepSeek returned an incomplete response. Please try again.", 502) from None
 
 
 def choose_flights(city: str, candidates: list[dict]) -> FlightChoice:
     instructions = (
         'Choose a practical pair of flights, balancing fare and stops. Return JSON like '
         '{"pair":0,"ideas":[{"day":"2027-01-15","activity":"Explore Central Park"}]}. '
-        'Use an offered pair ID and only its free_days. Give at most one short sightseeing suggestion per day. '
+        'Use an offered pair ID. Suggest a few sightseeing highlights in English, on distinct dates within '
+        'the free_days interval (first and last inclusive). If free_days is null, return an empty ideas list. '
         'Never invent flight details, prices, availability, reservations or opening hours.'
     )
     content = ask_deepseek(instructions, {"city": city, "pairs": candidates})
@@ -316,7 +317,10 @@ def choose_flights(city: str, candidates: list[dict]) -> FlightChoice:
         if not 0 <= choice.pair < len(candidates):
             raise ValueError("Unknown pair")
         days = [idea.day.isoformat() for idea in choice.ideas]
-        if len(days) != len(set(days)) or not set(days).issubset(candidates[choice.pair]["free_days"]):
+        interval = candidates[choice.pair]["free_days"]
+        if len(days) != len(set(days)) or any(
+            not interval or not interval["first"] <= day <= interval["last"] for day in days
+        ):
             raise ValueError("Suggestion outside stay")
         return choice
     except (IndexError, KeyError, TypeError, ValueError, ValidationError):

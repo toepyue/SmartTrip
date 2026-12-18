@@ -8,6 +8,7 @@ import httpx
 
 from app.adapters.base import envelope, live_clock
 from app.agent.deterministic_planner import DeterministicPlanner
+from app.agent.itinerary_enricher import MAX_ACTIVITY_DATES, compute_free_windows
 from app.agent.llm_planner import DeepSeekModelClient, LlmPlanner
 from app.agent.state import (
     BudgetDefaults,
@@ -20,6 +21,7 @@ from app.agent.state import (
     Transport,
 )
 from app.services.deepseek_client import DeepSeekClient
+from app.services.export_service import render_html, render_ics
 
 
 def _nyc_options(observed: datetime, *, overnight_arrival: bool = False) -> DemoOptions:
@@ -93,6 +95,38 @@ def _nyc_confirmed(preferences: list[str], *, with_met_event: bool = True) -> Co
         fixed_events=events,
         preferences=preferences,
     )
+
+
+def test_long_trip_uses_all_nights_and_daily_costs():
+    options = _nyc_options(live_clock())
+    confirmed = _nyc_confirmed([], with_met_event=False)
+    confirmed.end_date = "2027-01-31"
+    options.transport[0].return_depart_utc = "2027-01-31T17:00:00Z"
+    options.transport[0].return_arrive_utc = "2027-02-01T21:00:00Z"
+    hotel = options.lodging[0]
+    hotel.nights = 13
+    hotel.total = "2860.00"
+    planner = DeterministicPlanner()
+    draft = planner.plan(confirmed, options).draft
+    assert draft.validation.schedule.status == "pass"
+    assert draft.validation.budget.category_totals["meals"] == "2800.00"
+    assert any(i.item_id == "hotel_checkout" and i.start_utc.startswith("2027-01-31") for i in draft.items)
+    version = {**draft.model_dump(mode="json"), "version_id": "long", "version_num": 1, "state": "Candidate"}
+    assert "31 Jan 2027" in render_html(version, "New York")
+    assert "DTSTART:20270131T170000Z" in render_ics(version, "New York", live_clock())
+    hotel.nights = 2
+    result = planner.plan(confirmed, options).draft.validation.schedule
+    assert any(r.rule_id == "BR-04.overnight" and r.status == "fail" for r in result.rule_results)
+
+
+def test_extreme_dates_keep_optional_windows_bounded_with_no_date_overflow():
+    confirmed = _nyc_confirmed([], with_met_event=False)
+    confirmed.timezone = "UTC"
+    confirmed.end_date = "9999-12-31"
+    windows = compute_free_windows(confirmed, [])
+    assert len(windows) == MAX_ACTIVITY_DATES
+    assert windows[0].day == confirmed.start_date
+    assert windows[-1].day == confirmed.end_date
 
 
 def test_overnight_arrival_never_schedules_hotel_checkin_before_flight_lands():

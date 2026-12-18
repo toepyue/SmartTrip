@@ -48,6 +48,27 @@ def test_version_and_run_are_scoped_to_both_account_and_trip(database, tokyo_exa
                 assert error.value.status_code == 404
 
 
+def test_new_account_and_confirmed_deletion_only_remove_the_selected_history(database, tokyo_examples):
+    trips = "/api/v1/trips"
+    sessions = "/api/v1/agent/sessions"
+    with TestClient(main.app) as client:
+        _register(client, "TripHistory")
+        assert client.get(trips).raise_for_status().json() == []
+        remove, _ = _confirm(client, tokyo_examples)
+        keep, _ = _confirm(client, tokyo_examples)
+        chats = [
+            client.post(sessions, json=body).raise_for_status().json()["session_id"]
+            for body in ({"trip_id": remove}, {"trip_id": keep}, {})
+        ]
+        assert client.delete(f"{trips}/{remove}").status_code == 400
+        assert client.get(f"{sessions}/{chats[0]}").status_code == 200
+        assert client.delete(f"{trips}/{remove}?confirm=true").status_code == 204
+        assert client.get(f"{sessions}/{chats[0]}").status_code == 404
+        for chat in chats[1:]:
+            assert client.get(f"{sessions}/{chat}").status_code == 200
+        assert [t["id"] for t in client.get(trips).raise_for_status().json()] == [keep]
+
+
 def test_cancellation_and_failed_write_leave_no_version_or_evidence(database, tokyo_examples):
     with TestClient(main.app) as client:
         user_id = _register(client, "CanceledRunOwner")

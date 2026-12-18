@@ -40,6 +40,8 @@ DEFAULT_TRANSIT_BUFFER_MIN = 15
 SAME_DAY_DIRECT_TRANSFER_HOURS = 3.5
 MAX_GEOCODE_CHECKS = 6
 MAX_AI_ACTIVITIES_PER_DAY = 3
+# Bound optional suggestions in one model request, not the underlying trip.
+MAX_ACTIVITY_DATES = 96
 
 _ENRICH_SYSTEM_PROMPT = """You are a precise travel itinerary and local transit assistant for SmartTrip.
 You receive:
@@ -296,10 +298,17 @@ def compute_free_windows(
             busy.append((s - timedelta(minutes=10), e + timedelta(minutes=10)))
 
     windows: list[FreeWindow] = []
-    cur = start_d
-    while cur <= end_d:
-        day_start = datetime(cur.year, cur.month, cur.day, 9, 0, tzinfo=tz).astimezone(dt_timezone.utc)
-        day_end = datetime(cur.year, cur.month, cur.day, 20, 30, tzinfo=tz).astimezone(dt_timezone.utc)
+    span = (end_d - start_d).days
+    # Sample evenly for very long trips, including both ends. Never increment date.max.
+    count = min(span + 1, MAX_ACTIVITY_DATES)
+    for i in range(count):
+        cur = start_d + timedelta(days=i * span // max(1, count - 1))
+        try:
+            day_start = datetime(cur.year, cur.month, cur.day, 9, 0, tzinfo=tz).astimezone(dt_timezone.utc)
+            day_end = datetime(cur.year, cur.month, cur.day, 20, 30, tzinfo=tz).astimezone(dt_timezone.utc)
+        except OverflowError:
+            # A local instant at a calendar endpoint may not have a representable UTC date.
+            continue
 
         if arrival_ready_utc is not None and arrival_ready_utc > day_start:
             day_start = arrival_ready_utc
@@ -335,7 +344,6 @@ def compute_free_windows(
                         end_local=day_end.astimezone(tz).strftime("%H:%M"),
                     )
                 )
-        cur += timedelta(days=1)
 
     return windows
 
@@ -807,9 +815,13 @@ def enrich_live_draft(
         items, sources, assumptions, legs_for_llm = _apply_hotel_origin_routes(
             confirmed, draft, transport, lodging, intent, route_adapter
         )
-        free_windows = compute_free_windows(confirmed, items)
-
         wants_any_activities = intent.want_photo_spots or intent.want_daily_visits or intent.want_dining
+        free_windows = compute_free_windows(confirmed, items) if wants_any_activities else []
+        if wants_any_activities and trip_days > MAX_ACTIVITY_DATES:
+            assumptions.append(
+                "Optional activities are suggested on selected dates across this long trip. "
+                "The budget, hotel coverage and fixed events use the full date range."
+            )
         should_call_ai = (
             model_consent
             and deepseek_client is not None

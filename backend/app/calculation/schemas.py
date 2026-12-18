@@ -112,6 +112,7 @@ class CheckScheduleRequest(BaseModel):
     buffer_min: int = Field(default=15, ge=0)  # 默认市内缓冲
     required_overnight_dates: list[str] = []  # 需住宿覆盖的日期
     lodging_stays: list[LodgingStay] = []
+    consecutive_lodging_nights: int | None = Field(default=None, ge=0)  # 从出发日算起的连续住宿报价
 
 
 class RuleResult(BaseModel):

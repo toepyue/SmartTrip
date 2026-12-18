@@ -59,8 +59,7 @@ export function validateTripForm(form: TripForm): { errors: FieldErrors; request
   if (!DATE.test(form.endDate)) errors.end_date = 'Choose an end date.'
   if (!errors.start_date && !errors.end_date) {
     const days = inclusiveDays(form.startDate, form.endDate)
-    if (days < 1) errors.end_date = 'The end date must be on or after the start date.'
-    else if (days > 7) errors.end_date = `Trips can be 1 to 7 days long. This one is ${days} days.`
+    if (!Number.isFinite(days) || days < 1) errors.end_date = 'The end date must be on or after the start date.'
   }
 
   if (!timezone) errors.timezone = 'Enter the destination time zone, e.g. Asia/Tokyo.'

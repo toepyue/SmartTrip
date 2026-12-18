@@ -159,6 +159,15 @@ def check_schedule(request: CheckScheduleRequest) -> CheckScheduleResponse:
         else:
             rule_results.append(RuleResult(rule_id="BR-04.overnight", status="pass"))
 
+    elif request.consecutive_lodging_nights is not None and trip_end > trip_start:
+        nights = (trip_end - trip_start).days
+        quoted = request.consecutive_lodging_nights
+        rule_results.append(RuleResult(
+            rule_id="BR-04.overnight",
+            status="pass" if quoted >= nights else "fail",
+            message=None if quoted >= nights else f"Hotel quote covers {quoted} of {nights} required nights.",
+        ))
+
     # 汇总状态与错误码
     if any(rr.status == "fail" for rr in rule_results):
         status = "fail"

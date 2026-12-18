@@ -131,7 +131,7 @@ def missing_required_fields(draft: dict[str, Any]) -> list[str]:
         try:
             d1 = date.fromisoformat(str(draft["start_date"]))
             d2 = date.fromisoformat(str(draft["end_date"]))
-            if not (0 <= (d2 - d1).days <= 6):
+            if d2 < d1:
                 missing.append("end_date")
         except ValueError:
             missing.extend(["start_date", "end_date"])
@@ -341,7 +341,7 @@ def apply_quick_action(
         if draft.get("start_date") and draft.get("end_date"):
             start_d = date.fromisoformat(draft["start_date"])
             end_d = date.fromisoformat(draft["end_date"])
-            if (end_d - start_d).days < 6:
+            if date.min < start_d <= end_d:
                 new_start = start_d - timedelta(days=1)
                 draft["start_date"] = new_start.isoformat()
                 msg = (
@@ -351,9 +351,9 @@ def apply_quick_action(
                 )
                 return draft, msg, True
         msg = (
-            "行程已达到 7 天上限，请直接输入新的出发与返程日期（1–7 天）。"
+            "无法继续提前出发，请输入有效的出发与返程日期。"
             if lang == "zh"
-            else "Trip is already at the 7-day maximum. Please enter new start and end dates (1–7 days)."
+            else "Unable to move departure earlier. Please enter valid start and end dates."
         )
         return draft, msg, False
 
@@ -363,7 +363,7 @@ def apply_quick_action(
         if s_raw and e_raw:
             try:
                 d1, d2 = date.fromisoformat(s_raw), date.fromisoformat(e_raw)
-                if 0 <= (d2 - d1).days <= 6:
+                if d1 <= d2:
                     ev_dates = _fixed_event_dates(draft)
                     if ev_dates and (min(ev_dates) < d1 or max(ev_dates) > d2):
                         msg = (
@@ -384,9 +384,9 @@ def apply_quick_action(
             except ValueError:
                 pass
         msg = (
-            "请提供新的出发日期和返程日期（例如：2027-01-19 到 2027-01-22，1–7 天）。"
+            "请提供新的出发日期和返程日期，返程日期不能早于出发日期。"
             if lang == "zh"
-            else "Please provide your new start and end dates (e.g. 2027-01-19 to 2027-01-22, 1–7 days)."
+            else "Please provide new start and end dates. The end date must be on or after departure."
         )
         return draft, msg, False
 

@@ -44,7 +44,7 @@
 | draft 字段 | JSON 类型 | 确认时的规则 |
 |---|---|---|
 | `origin`, `destination` | `string \| null` | 出发地与目的地均必填；每次只支持一个目的地。 |
-| `start_date`, `end_date` | `date \| null` | 当地日期，首尾均计入，范围 1～7 天。 |
+| `start_date`, `end_date` | `date \| null` | 当地日期，首尾均计入，结束日期不得早于开始日期，行程天数不设上限。 |
 | `timezone`, `currency` | `string \| null` | 东京为 `Asia/Tokyo`；演示币种为 `CNY` 或 `JPY`。 |
 | `budget_amount` | `decimal string \| null` | 非负；换算前保留原币。 |
 | `fixed_events`, `preferences` | `FixedEvent[]`, `string[]` | 默认 `[]`。`FixedEvent` 含 `id`、`title`、`start_utc`、`end_utc`、`tz`、`locked`；`location` 可为 `null`，`locked` 恒为 `true`。 |

@@ -522,32 +522,31 @@ class DeterministicPlanner:
                 )
             )
 
-        overnight_dates = self._overnight_dates(confirmed.start_date, confirmed.end_date)
-        stays = [
-            LodgingStay(stay_id=f"{lodging.source_id}@{d}", date=d, evidence_id=lodging.source_id)
-            for d in overnight_dates
-        ]
-        return CheckScheduleRequest(
+        # A single hotel is quoted from the start date. Compare its actual nights
+        # with the full stay instead of allocating one synthetic record per night.
+        schedule = CheckScheduleRequest(
             start_date=confirmed.start_date,
             end_date=confirmed.end_date,
             timezone=confirmed.timezone,
             items=items,
             routes=routes,
             buffer_min=DEFAULT_BUFFER_MIN,
-            required_overnight_dates=overnight_dates,
-            lodging_stays=stays,
+            consecutive_lodging_nights=lodging.nights,
         )
-
-    @staticmethod
-    def _overnight_dates(start_date: str, end_date: str) -> list[str]:
-        start = date.fromisoformat(start_date)
-        end = date.fromisoformat(end_date)
-        out: list[str] = []
-        d = start
-        while d < end:
-            out.append(d.isoformat())
-            d += timedelta(days=1)
-        return out
+        # Preserve the published per-night records and input hashes of the
+        # fixed demo fixture. Its quoted nights, not the request, bound the list.
+        start = date.fromisoformat(confirmed.start_date)
+        nights = (date.fromisoformat(confirmed.end_date) - start).days
+        if lodging.mode == "MOCK" and nights == lodging.nights:
+            schedule.consecutive_lodging_nights = None
+            schedule.required_overnight_dates = [
+                (start + timedelta(days=i)).isoformat() for i in range(nights)
+            ]
+            schedule.lodging_stays = [
+                LodgingStay(stay_id=f"{lodging.source_id}@{d}", date=d, evidence_id=lodging.source_id)
+                for d in schedule.required_overnight_dates
+            ]
+        return schedule
 
     def _used_fx_entries(
         self, confirmed: ConfirmedInput, options: DemoOptions, transport: Transport, lodging: Lodging, live: bool

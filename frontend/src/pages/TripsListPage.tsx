@@ -1,18 +1,18 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import {
-  ArrowUpRight, Camera, Check, ChevronRight, Landmark, MapPin, MapPinned, Pencil,
-  Plus, Search, Utensils, X,
+  Check, ChevronRight, MapPin, MapPinned, Pencil, Plus, Search, Trash2, X,
 } from 'lucide-react'
-import { api } from '../api/client'
+import { api, ApiError } from '../api/client'
+import { clearTripDrafts } from '../lib/tripDrafts'
 import { usePageTitle } from '../lib/usePageTitle'
-import { tripIdeas } from '../lib/tripIdeas'
 import './TripsListPage.css'
 
 type Trip = { id: string; title: string }
-const ideaIcons = [Utensils, Landmark, Camera]
 
-function SavedTrip({ trip, onRename }: { trip: Trip; onRename: (updated: Trip) => void }) {
+function SavedTrip({ trip, onRename, onRequestDelete }: {
+  trip: Trip; onRename: (updated: Trip) => void; onRequestDelete: (trip: Trip) => void
+}) {
   const [editing, setEditing] = useState(false)
   const [title, setTitle] = useState(trip.title)
   const [busy, setBusy] = useState(false)
@@ -57,17 +57,26 @@ function SavedTrip({ trip, onRename }: { trip: Trip; onRename: (updated: Trip) =
         <span className="trip-title">{trip.title}</span>
         <span className="trip-open">View itinerary <ChevronRight size={15} aria-hidden="true" /></span>
       </Link>
-      <button type="button" className="trip-rename" title="Rename trip" aria-label={'Rename ' + trip.title}
-        onClick={() => setEditing(true)}><Pencil size={16} /></button>
+      <div className="saved-trip-actions">
+        <button type="button" title="Rename trip" aria-label={'Rename ' + trip.title}
+          onClick={() => setEditing(true)}><Pencil size={16} aria-hidden="true" /></button>
+        <button type="button" className="trip-delete" title="Delete trip" aria-label={'Delete ' + trip.title}
+          aria-haspopup="dialog" onClick={() => onRequestDelete(trip)}><Trash2 size={17} aria-hidden="true" /></button>
+      </div>
     </>}
   </li>
 }
 
-export default function TripsListPage() {
+export default function TripsListPage({ accountId }: { accountId: string }) {
   const [trips, setTrips] = useState<Trip[] | null>(null)
   const [error, setError] = useState('')
   const [query, setQuery] = useState('')
   const [attempt, setAttempt] = useState(0)
+  const [target, setTarget] = useState<Trip | null>(null)
+  const [deleting, setDeleting] = useState(false)
+  const [deleteError, setDeleteError] = useState('')
+  const dialog = useRef<HTMLDialogElement>(null)
+  const heading = useRef<HTMLHeadingElement>(null)
   usePageTitle('My trips')
 
   useEffect(() => {
@@ -77,6 +86,31 @@ export default function TripsListPage() {
       .catch(e => { if (!controller.signal.aborted) setError(e.message) })
     return () => controller.abort()
   }, [attempt])
+
+  useEffect(() => {
+    if (target && !dialog.current?.open) dialog.current?.showModal()
+  }, [target])
+
+  async function deleteTrip() {
+    if (!target || deleting) return
+    setDeleting(true)
+    setDeleteError('')
+    try {
+      await api<void>('/api/v1/trips/' + encodeURIComponent(target.id) + '?confirm=true', { method: 'DELETE' })
+    } catch (err) {
+      // The trip may already have been removed in another tab.
+      if (!(err instanceof ApiError && err.status === 404 && err.code === 'NOT_FOUND')) {
+        setDeleteError(err instanceof ApiError ? err.message : 'Unable to delete this trip. Please try again.')
+        return
+      }
+    } finally {
+      setDeleting(false)
+    }
+    clearTripDrafts(accountId, target.id)
+    setTrips(items => items && items.filter(item => item.id !== target.id))
+    dialog.current?.close()
+    heading.current?.focus()
+  }
 
   const shown = trips?.filter(t => t.title.toLowerCase().includes(query.trim().toLowerCase()))
   return (
@@ -89,7 +123,7 @@ export default function TripsListPage() {
       </div>
 
       <div className="library-head">
-        <h2>My trips {trips && trips.length > 0 && <span>{trips.length}</span>}</h2>
+        <h2 ref={heading} tabIndex={-1}>My trips {trips && trips.length > 0 && <span>{trips.length}</span>}</h2>
         {trips && trips.length > 0 && <label className="library-filter">
           <Search size={17} aria-hidden="true" /><span className="sr-only">Search trips</span>
           <input type="search" placeholder="Search trips" value={query} onChange={e => setQuery(e.target.value)} />
@@ -102,31 +136,35 @@ export default function TripsListPage() {
       ) : !shown ? (
         <p role="status" className="text-[var(--muted)]">Loading trips…</p>
       ) : !trips?.length ? (
-        <>
-          <p className="library-hint">Your saved trips will appear here. Pick an idea to start with a destination and interests.</p>
-          <ul className="trip-grid">
-            {tripIdeas.map((idea, i) => {
-              const Icon = ideaIcons[i]
-              return <li key={idea.destination}>
-                <Link className="st-card trip-idea" to="/trips/new" state={{ idea: idea.destination }}>
-                  <span className="trip-icon"><Icon size={21} aria-hidden="true" /></span>
-                  <span><strong>{idea.destination}</strong><small>{idea.preferences}</small></span>
-                  <ArrowUpRight size={18} aria-hidden="true" />
-                </Link>
-              </li>
-            })}
-          </ul>
-        </>
+        <div className="library-empty" role="status">
+          <MapPinned size={28} aria-hidden="true" />
+          <strong>No saved trips yet</strong>
+          <p>Your first itinerary will appear here when you plan a trip.</p>
+        </div>
       ) : !shown.length ? (
         <p role="status" className="library-hint">No trips found. <button className="account-switch" onClick={() => setQuery('')}>Clear search</button></p>
       ) : (
         <ul className="trip-grid">
-          {shown.map(trip => <SavedTrip key={trip.id} trip={trip} onRename={updated => {
+          {shown.map(trip => <SavedTrip key={trip.id} trip={trip} onRequestDelete={setTarget} onRename={updated => {
             setTrips(items => items && items.map(item => item.id === updated.id ? updated : item))
             setQuery('')
           }} />)}
         </ul>
       )}
+      <dialog ref={dialog} className="st-card trip-delete-dialog" aria-labelledby="delete-trip-title"
+        aria-describedby="delete-trip-warning" onCancel={e => { if (deleting) e.preventDefault() }}
+        onClose={() => { setTarget(null); setDeleteError('') }}>
+        <h2 id="delete-trip-title">Delete trip?</h2>
+        <p id="delete-trip-warning">This will permanently delete <strong>“{target?.title}”</strong>, all its
+          itinerary versions and linked chats. This can’t be undone.</p>
+        {deleteError && <p className="account-error" role="alert">{deleteError}</p>}
+        <div>
+          <button type="button" disabled={deleting} onClick={() => dialog.current?.close()}>Cancel</button>
+          <button type="button" className="confirm-delete" disabled={deleting} onClick={deleteTrip}>
+            {deleting ? 'Deleting…' : 'Delete trip'}
+          </button>
+        </div>
+      </dialog>
     </section>
   )
 }

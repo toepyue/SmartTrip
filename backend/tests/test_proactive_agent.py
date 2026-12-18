@@ -4,7 +4,7 @@ from __future__ import annotations
 from fastapi.testclient import TestClient
 
 from app import main
-from app.agent.proactive_agent import apply_quick_action, diagnose_version
+from app.agent.proactive_agent import apply_quick_action, diagnose_version, missing_required_fields
 
 
 def _register(client: TestClient, username: str) -> None:
@@ -12,6 +12,24 @@ def _register(client: TestClient, username: str) -> None:
         "/api/v1/auth/register",
         json={"username": username, "password": "travel-test-only"},
     ).raise_for_status()
+
+
+def test_change_and_extend_long_trip_while_protecting_locked_dates():
+    draft = {
+        "origin": "Shanghai", "destination": "London", "timezone": "Europe/London",
+        "budget_amount": "20000.00", "currency": "CNY",
+        "start_date": "2027-01-01", "end_date": "2027-01-07",
+        "fixed_events": [{"start_utc": "2027-01-04T10:00:00Z"}],
+    }
+    extended, _, replan = apply_quick_action(draft, "shift_start_earlier", None, "zh")
+    assert replan and extended["start_date"] == "2026-12-31"
+    dates = {"start_date": "2027-01-02", "end_date": "2027-02-28"}
+    adjusted, _, replan = apply_quick_action(draft, "adjust_dates", dates, "en")
+    assert replan and adjusted["end_date"] == dates["end_date"]
+    assert not missing_required_fields(adjusted)
+    for start in ("2027-01-05", "2027-03-01"):
+        _, _, replan = apply_quick_action(adjusted, "adjust_dates", {**dates, "start_date": start}, "zh")
+        assert not replan
 
 
 def test_diagnose_version_computes_exact_decimal_over_budget_breakdown_slide5():

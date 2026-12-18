@@ -21,8 +21,11 @@ def _local_day(stamp, zone):
 def _pair_summary(index, outbound, inbound):
     arrival = _local_day(outbound.arrival, outbound.segments[-1]["arrive_tz"])
     departure = _local_day(inbound.departure, inbound.segments[0]["depart_tz"])
-    days = [str(arrival + timedelta(days=i)) for i in range(1, (departure - arrival).days)]
-    return {"pair": index, "total_cny": str(outbound.price + inbound.price), "free_days": days,
+    # Send the whole interval without enumerating every day for each candidate.
+    free_days = None
+    if (departure - arrival).days > 1:
+        free_days = {"first": str(arrival + timedelta(days=1)), "last": str(departure - timedelta(days=1))}
+    return {"pair": index, "total_cny": str(outbound.price + inbound.price), "free_days": free_days,
             "stops": [len(outbound.segments) - 1, len(inbound.segments) - 1],
             "flights": [[s["flight_number"], s["origin"], s["destination"], s["depart_utc"], s["arrive_utc"]]
                         for offer in (outbound, inbound) for s in offer.segments]}
@@ -46,8 +49,10 @@ def plan_flights(origin: str, destination: str, start: date, end: date, with_mod
     if set(origins) & set(destinations):
         raise ProviderError("SAME_AIRPORT", "Choose different origin and destination airports.", 422)
     origin_zone = ZoneInfo(airports()[origins[0]]["tz"])
-    if start < datetime.now(origin_zone).date() or not 0 <= (end - start).days <= 6:
-        raise ProviderError("TRIP_DATES", "Choose future travel dates spanning 1–7 days, including both dates.", 422)
+    if start < datetime.now(origin_zone).date():
+        raise ProviderError("TRIP_DATES", "Choose an outbound date of today or later.", 422)
+    if end < start:
+        raise ProviderError("TRIP_DATES", "Choose a return date on or after the outbound date.", 422)
     outbound = search_fares(origins, destinations, start)
     if not outbound:
         raise ProviderError("NO_OUTBOUND_FLIGHTS", f"No outbound fares found for {start}. Try another date or airport.", 422)
@@ -68,7 +73,8 @@ def plan_flights(origin: str, destination: str, start: date, end: date, with_mod
 
     pairs = nsmallest(8, candidates, key=rank)
     if not pairs:
-        raise ProviderError("NO_MATCHING_FARES", "此次查询的往返报价中没有符合你所提条件的组合。可以调整日期、直飞要求或机票预算。", 422)
+        raise ProviderError("NO_MATCHING_FARES", "No round-trip fares match your preferences. "
+                            "Would you like to change your dates, nonstop preference or flight budget?", 422)
     if preference != "balanced":
         best = rank(pairs[0])[0]
         pairs = [pair for pair in pairs if rank(pair)[0] == best]

@@ -1,5 +1,6 @@
 import { Clock3, Footprints, Info, LockKeyhole } from 'lucide-react'
 import type { CheckScheduleResponse, Source, VersionItem } from '../types/smarttrip'
+import { inclusiveDays } from '../lib/time'
 import { formatDay, formatTime, localDate } from '../lib/format'
 
 type RuleResult = CheckScheduleResponse['rule_results'][number]
@@ -66,16 +67,26 @@ export default function Timeline({
     days.set(day, [...(days.get(day) ?? []), item])
   }
 
-  // Include calendar days without items. Iterate date labels in UTC to avoid DST shifts.
-  const first = startDate ?? days.keys().next().value
-  const last = endDate ?? [...days.keys()][days.size - 1]
-  if (first && last) {
-    const cursor = new Date(first + 'T00:00:00Z')
-    for (let n = 0; n < 7 && cursor.getTime() <= Date.parse(last + 'T00:00:00Z'); n++) {
-      const label = cursor.toISOString().slice(0, 10)
-      if (!days.has(label)) days.set(label, [])
-      cursor.setUTCDate(cursor.getUTCDate() + 1)
+  // Keep both trip boundaries and every event. Collapse long empty stretches
+  // without walking the whole date range or shifting dates across DST.
+  if (startDate && !days.has(startDate)) days.set(startDate, [])
+  if (endDate && !days.has(endDate)) days.set(endDate, [])
+  const calendar: { day: string; until?: string; dayItems: VersionItem[] }[] = []
+  const ordered = [...days.keys()].sort()
+  const first = ordered[0]
+  const dateAt = (n: number) => new Date(Date.parse(first) + n * 86_400_000).toISOString().slice(0, 10)
+  for (const day of ordered) {
+    const prev = calendar[calendar.length - 1]?.day
+    if (prev) {
+      const gap = inclusiveDays(prev, day) - 2
+      const offset = inclusiveDays(first, prev)
+      if (gap > 31) {
+        calendar.push({ day: dateAt(offset), until: dateAt(offset + gap - 1), dayItems: [] })
+      } else {
+        for (let i = 0; i < gap; i++) calendar.push({ day: dateAt(offset + i), dayItems: [] })
+      }
     }
+    calendar.push({ day, dayItems: days.get(day)! })
   }
   const multipleZones = new Set(items.map(item => item.tz)).size > 1
   if (days.size === 0) {
@@ -94,15 +105,18 @@ export default function Timeline({
       </span>
     </div>
 
-    {[...days].sort(([a], [b]) => a.localeCompare(b)).map(([day, dayItems], dayIdx) => (
+    {calendar.map(({ day, until, dayItems }) => (
       <div key={day} className="itinerary-day">
         <h3 className="flex flex-wrap items-center gap-3 font-bold">
-          <span className="day-label">Day {dayIdx + 1}</span>
+          <span className="day-label">
+            {until ? 'Days ' : 'Day '}{inclusiveDays(first, day)}{until && '–' + inclusiveDays(first, until)}
+          </span>
           <time dateTime={day}>{formatDay(day)}</time>
+          {until && <>– <time dateTime={until}>{formatDay(until)}</time></>}
         </h3>
 
         {dayItems.length === 0 && <p className="day-empty">
-          {sorted[0]?.item_id === 'arrival' && day < localDate(sorted[0].start_utc, sorted[0]?.tz)
+          {until ? 'No activities scheduled for these days.' : sorted[0]?.item_id === 'arrival' && day < localDate(sorted[0].start_utc, sorted[0]?.tz)
             ? 'Outbound travel · Arrival is scheduled for a later day.'
             : 'No activities scheduled for this day.'}
         </p>}

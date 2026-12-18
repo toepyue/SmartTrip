@@ -5,6 +5,7 @@ import json
 from datetime import date
 
 import httpx
+import pytest
 from fastapi.testclient import TestClient
 
 from app.main import app
@@ -28,6 +29,33 @@ def _mock_deepseek(payload_dict: dict, status: int = 200, capture: dict | None =
 
     client = httpx.Client(transport=httpx.MockTransport(handler), base_url="https://api.deepseek.test")
     return DeepSeekClient(api_key="test-key", base_url="https://api.deepseek.test", client=client)
+
+
+@pytest.mark.parametrize("goal,expected", [
+    ("Dec 20 for 14 days", "2027-01-02"),
+    ("Dec 20 for 14 nights", "2027-01-03"),
+    ("2026-12-20 for 14 days, meeting 2026-12-22 10:00-11:00", "2027-01-02"),
+    ("2026-12-20玩14天", "2027-01-02"),
+    ("2026年12月20日玩14天", "2027-01-02"),
+    ("12月20日住14晚", "2027-01-03"),
+    ("Dec 20 for 365 days", "2027-12-19"),
+])
+def test_long_duration_survives_extraction_in_both_modes(goal, expected):
+    # Even if the model truncates the trip, explicit duration wins.
+    with_model = _mock_deepseek({"start_date": "2026-12-20", "end_date": "2026-12-26"})
+    for model in (None, with_model):
+        result = extract_goal(goal, today=date(2026, 11, 1), use_llm=model is not None, llm_client=model)
+        assert result.draft.start_date == date(2026, 12, 20)
+        assert result.draft.end_date == date.fromisoformat(expected)
+
+
+@pytest.mark.parametrize("goal", [
+    "Dec 20 for 0 days", "2026-12-20 for -10 days", "9999-12-31 for 2 days",
+    "12月20日玩99999999999999999999999999991天",
+])
+def test_invalid_durations_leave_end_date_open(goal):
+    result = extract_goal(goal, use_llm=False, today=date(2026, 11, 1))
+    assert "end_date" in result.missing_fields
 
 
 def test_llm_extract_fills_fields_and_fixed_events_and_redacts_pii():
