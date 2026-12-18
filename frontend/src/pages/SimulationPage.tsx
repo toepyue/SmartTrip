@@ -1,3 +1,5 @@
+import { ArrowLeft, CircleCheck, ShieldCheck, Ticket } from 'lucide-react'
+import './results.css'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { ApiError } from '../api/client'
@@ -73,12 +75,12 @@ export default function SimulationPage() {
     } finally { setBusy(false) }
   }
 
-  const back = <Link to={`/trips/${tripId}${version ? `?version=${version.version_id}` : ''}`} className="font-semibold">Back to the plan</Link>
+  const back = <Link to={`/trips/${tripId}${version ? `?version=${version.version_id}` : ''}`} className="result-back"><ArrowLeft size={16} aria-hidden="true" /> Back to the plan</Link>
 
   usePageTitle(receipt ? 'Simulation complete' : version || notice ? 'Simulate booking' : null, receipt ? 'receipt' : '')
 
   if (error && !version) return <p role="alert">{error}</p>
-  if (notice) return <section className="rounded-xl border border-[#cddad5] bg-white p-5">
+  if (notice) return <section className="trip-results st-card p-6">
     <h1>Simulate booking</h1><p className="mt-2">{notice}</p><p className="mt-3">{back}</p>
   </section>
   if (!version) return <p>Loading plan…</p>
@@ -87,12 +89,12 @@ export default function SimulationPage() {
   const selected = options.find(o => o.source_id === choice)
   const summary = selected ? describe(selected) : null
 
-  if (receipt) return <section className="mx-auto grid max-w-3xl gap-4">
+  if (receipt) return <section className="trip-results mx-auto max-w-3xl">
     <h1>Simulation complete</h1>
-    <div role="status" className="grid gap-2 rounded-xl border-2 border-[#086053] bg-[#eef5f2] p-5">
-      <p className="text-lg font-bold">Actual charge: {formatAmount(receipt.actual_charge, receipt.currency)}</p>
+    <div role="status" className="st-card result-panel grid gap-2">
+      <p className="flex items-center gap-2 text-lg font-bold text-[var(--blue)]"><CircleCheck size={20} aria-hidden="true" /> Actual charge {formatAmount(receipt.actual_charge, receipt.currency)}</p>
       <p>Nothing was booked or paid, and no data was sent to anyone.</p>
-      <dl className="mt-2 grid grid-cols-[10rem_1fr] gap-x-3 gap-y-1">
+      <dl className="mt-2 simulation-values">
         <dt className="font-semibold">Receipt</dt><dd className="break-all">{receipt.receipt_id}</dd>
         <dt className="font-semibold">Option</dt><dd>{receipt.option_source_id} (version {receipt.version_num})</dd>
         <dt className="font-semibold">Disclosed price</dt><dd>{formatAmount(receipt.disclosed_amount, receipt.currency)}</dd>
@@ -103,33 +105,37 @@ export default function SimulationPage() {
     <p>{back}</p>
   </section>
 
-  return <section className="mx-auto grid max-w-5xl gap-4">
+  return <section className="trip-results">
+    {back}
     <div className="flex flex-wrap items-center gap-3">
       <h1>Simulate booking</h1>
-      <span className="rounded bg-[#fff1c2] px-2 py-0.5 text-sm font-bold text-[#5c4300]">MOCK</span>
+      <span className="result-tag is-locked">MOCK</span>
     </div>
-    <p className="text-[#4e615b]">A rehearsal of the booking step for your accepted plan (version {version.version_num}). No real booking or payment is made.</p>
+    <p className="text-[var(--muted)]">A rehearsal of the booking step for your accepted plan (version {version.version_num}). No real booking or payment is made.</p>
 
     <div className="grid items-start gap-4 lg:grid-cols-2">
-      <section className="grid gap-3 rounded-xl border border-[#cddad5] bg-white p-5">
-        <h2 className="text-lg font-bold">What would be booked</h2>
-        <fieldset className="grid gap-2">
-          <legend className="font-semibold">Option</legend>
+      <section className="st-card result-panel grid gap-3">
+        <h2><Ticket size={20} aria-hidden="true" /> What would be booked</h2>
+        <fieldset className="grid min-w-0 gap-2">
+          <legend className="sr-only">Option</legend>
           {options.map(o => {
             const d = describe(o)
-            return <label key={o.source_id} className="flex items-center gap-2">
+            return <label key={o.source_id} className="simulation-option">
               <input type="radio" name="option" value={o.source_id} checked={choice === o.source_id}
-                onChange={() => { setChoice(o.source_id); keyRef.current = null }} className="size-4" />
-              {d.label} · {d.detail} · {d.amount === null ? 'Unknown' : formatAmount(d.amount, d.currency)}
+                onChange={() => { setChoice(o.source_id); keyRef.current = null }} className="size-4 shrink-0" />
+              <span>
+                <strong className="block">{d.label}</strong>
+                {d.detail} · {d.amount === null ? 'Unknown' : formatAmount(d.amount, d.currency)}
+              </span>
             </label>
           })}
         </fieldset>
-        {summary && <p className="text-lg font-semibold">{summary.label} / {summary.detail} / {summary.amount === null ? 'Unknown' : formatAmount(summary.amount, summary.currency)}</p>}
+        {summary && <p className="text-sm font-semibold text-[var(--blue)]">{summary.label} / {summary.detail} / {summary.amount === null ? 'Unknown' : formatAmount(summary.amount, summary.currency)}</p>}
       </section>
 
-      <section className="grid gap-2 rounded-xl border border-[#cddad5] bg-white p-5">
-        <h2 className="text-lg font-bold">What actually happens</h2>
-        <dl className="grid grid-cols-[10rem_1fr] gap-x-3 gap-y-1">
+      <section className="st-card result-panel grid gap-2">
+        <h2><ShieldCheck size={20} aria-hidden="true" /> What actually happens</h2>
+        <dl className="simulation-values">
           <dt className="font-semibold">Mode</dt><dd>MOCK</dd>
           <dt className="font-semibold">Checks</dt><dd>{version.validation.status === 'Valid against evidence' ? 'Checks passed' : version.validation.status}</dd>
           <dt className="font-semibold">External sharing</dt><dd>none</dd>
@@ -138,14 +144,14 @@ export default function SimulationPage() {
       </section>
     </div>
 
-    <section className="grid gap-3 rounded-xl border border-[#cddad5] bg-white p-5">
+    <section className="st-card result-panel grid gap-3">
       <label className="flex gap-3">
         <input type="checkbox" checked={understood} onChange={e => setUnderstood(e.target.checked)} className="mt-1 size-5 shrink-0" />
         <span>I understand this is only a simulation and no booking is made.</span>
       </label>
       <div className="flex flex-wrap items-center gap-4">
         <button type="button" onClick={confirm} disabled={!understood || !choice || busy}
-          className="rounded-md bg-[#086053] px-4 py-2.5 font-semibold text-white disabled:opacity-60">
+          className="result-action primary">
           {busy ? 'Confirming…' : 'Confirm simulation'}
         </button>
         <Link to={`/trips/${tripId}?version=${version.version_id}`} className="font-semibold">Cancel</Link>

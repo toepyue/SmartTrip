@@ -1,0 +1,281 @@
+/* Flight requests and follow-up questions share a composer and message styles. */
+.flight-chat { width: min(100%, 49rem); margin: clamp(1rem, 5vh, 4rem) auto; }
+.flight-intro { display: grid; justify-items: center; gap: .7rem; margin-bottom: 2rem; text-align: center; }
+.flight-intro p { color: var(--muted); line-height: 1.8; text-wrap: balance; }
+.flight-mark {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 3.6rem;
+  aspect-ratio: 1;
+  margin-bottom: .3rem;
+  border-radius: 1.1rem;
+  background: var(--blue);
+  color: white;
+  box-shadow: 0 7px 20px rgb(38 94 232 / 18%);
+}
+.flight-mark::before {
+  content: '';
+  position: absolute;
+  right: -.3rem;
+  top: -.3rem;
+  width: 1.1rem;
+  aspect-ratio: 1;
+  border: 3px solid var(--wash);
+  border-radius: 50%;
+  background: var(--gold);
+}
+.flight-scope, .flight-scope span, .flight-examples, .flight-room footer, .agent-options,
+.agent-hint, .agent-hint span, .agent-context, .agent-budget header {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .55rem;
+}
+.flight-scope { justify-content: center; gap: 1.4rem; color: var(--muted); font-size: .85rem; }
+.flight-scope svg, .flight-examples svg, .agent-choice svg, .agent-hint svg { color: var(--blue); }
+.flight-room { padding: clamp(1.1rem, 3vw, 2rem); }
+.flight-log:not(:empty) { display: grid; gap: 1.5rem; padding-bottom: 1.5rem; }
+.flight-room label { display: block; font-size: 1.08rem; font-weight: 700; margin-bottom: .85rem; }
+.flight-room textarea, .agent-compose textarea, .agent-adjust input {
+  width: 100%;
+  min-width: 0;
+  display: block;
+  padding: .85rem 1rem;
+  border-radius: .85rem;
+  border: 1px solid #c8d4e9;
+  background: var(--wash);
+  color: var(--ink);
+  line-height: 1.65;
+  resize: vertical;
+}
+.flight-room textarea:focus, .agent-compose textarea:focus, .agent-adjust input:focus {
+  background: white;
+  border-color: var(--blue);
+  outline: 3px solid #e2ebff;
+  outline-offset: 0;
+}
+.flight-room textarea::placeholder, .agent-compose textarea::placeholder { color: var(--muted); }
+.flight-examples { margin-top: 1rem; font-size: .8rem; color: var(--muted); }
+.flight-examples span { margin-right: .3rem; }
+.flight-room footer {
+  justify-content: space-between;
+  gap: 1rem;
+  margin-top: 1.35rem;
+  border-top: 1px solid var(--line);
+  padding-top: 1.2rem;
+}
+.flight-room footer p { flex: 1 1 17rem; color: var(--muted); font-size: .8rem; line-height: 1.75; }
+.chat-primary, .flight-examples button, .agent-choice, .run-progress button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .45rem;
+  min-height: 2.5rem;
+  padding: .5rem .9rem;
+  border: 1px solid var(--line);
+  border-radius: .75rem;
+  font-weight: 650;
+  font-size: .85rem;
+  color: var(--ink);
+  background: white;
+  transition: background-color .16s, border-color .16s;
+}
+.chat-primary svg, .agent-choice svg, .agent-hint svg { flex: none; }
+.agent-choice:hover:enabled, .flight-examples button:hover:enabled {
+  border-color: #a6bfff;
+  background: #eef4ff;
+  color: #164ecf;
+}
+.chat-primary { background: var(--blue); color: white; border-color: transparent; padding-inline: 1.1rem; }
+.chat-primary:enabled:hover { background: #1449c9; }
+.chat-primary:disabled { opacity: .56; cursor: not-allowed; }
+.flight-room .chat-primary { min-height: 2.85rem; padding-inline: 1.5rem; font-size: .95rem; }
+.chat-bubble {
+  width: fit-content;
+  max-width: 100%;
+  min-width: 0;
+  padding: .9rem 1.1rem;
+  background: var(--wash);
+  color: var(--ink);
+  border-radius: 1rem 1rem 1rem .25rem;
+  font-size: .92rem;
+  line-height: 1.75;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.chat-user {
+  justify-self: end;
+  max-width: 90%;
+  background: var(--blue);
+  border-radius: 1rem 1rem .25rem 1rem;
+  color: white;
+}
+.chat-error {
+  margin-top: .75rem;
+  padding: .8rem 1rem;
+  background: #fff1f1;
+  border-radius: .8rem;
+  color: #9f283a;
+  font-size: .9rem;
+  overflow-wrap: anywhere;
+}
+
+/* Follow-up dialog. Keep the current question at the top of the scroll area. */
+body:has(.agent-dialog[open]) { overflow: hidden; }
+.agent-dialog {
+  margin: auto;
+  padding: 0;
+  border: none;
+  background: white;
+  color: var(--ink);
+  width: min(38rem, 96vw);
+  max-width: none;
+  max-height: none;
+  border-radius: 1.5rem;
+  box-shadow: 0 28px 90px rgb(12 32 79 / 26%);
+}
+.agent-dialog::backdrop { background: rgb(12 31 66 / 45%); backdrop-filter: blur(4px); }
+.agent-panel {
+  --gutter: clamp(.9rem, 3vw, 1.4rem);
+  display: flex;
+  flex-direction: column;
+  max-height: 90vh;
+  max-height: 92dvh;
+}
+.agent-header { padding: 1rem var(--gutter); border-bottom: 1px solid var(--line); }
+.agent-close {
+  display: grid;
+  place-items: center;
+  margin-left: auto;
+  width: 2.4rem;
+  height: 2.4rem;
+  border-radius: 50%;
+  background: var(--wash);
+  color: var(--muted);
+}
+.agent-close:hover { color: var(--blue); background: #e8efff; }
+.agent-context {
+  margin-top: .7rem;
+  font-size: .78rem;
+  line-height: 1.6;
+  color: var(--muted);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.agent-tag {
+  display: inline-flex;
+  padding: .18rem .6rem;
+  background: #e9f0ff;
+  border-radius: 1rem;
+  color: #164ecf;
+  font-size: .75rem;
+  font-weight: 700;
+}
+.agent-tag[data-tone='collecting'] { background: #fff3ce; color: #7a4f00; }
+.agent-tag[data-tone='conflict'] { background: #ffe9ee; color: #a22b41; }
+.agent-scroll {
+  padding: 1rem var(--gutter);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scroll-padding-block: 1rem;
+  min-height: 4.5rem;
+}
+.agent-budget {
+  background: var(--ink);
+  color: white;
+  border-radius: .75rem;
+  padding: 1rem;
+  margin-bottom: .9rem;
+  font-size: .84rem;
+  white-space: normal;
+  font-variant-numeric: tabular-nums;
+}
+.agent-budget header { justify-content: space-between; border-bottom: 1px solid #ffffff35; padding-bottom: .5rem; }
+.agent-budget header span { color: #ffe092; font-weight: 700; }
+.agent-budget dl { display: grid; grid-template-columns: 1fr 1fr; gap: .3rem .6rem; margin-top: .6rem; }
+.agent-budget dt { color: #cbdaf6; }
+.agent-budget dd { text-align: right; }
+.agent-options { margin-top: .9rem; }
+.agent-options button { max-width: 100%; text-align: left; white-space: normal; }
+.agent-adjust {
+  margin-top: 1rem;
+  border: 1px solid #afc5ff;
+  border-radius: 1rem;
+  padding: 1rem;
+  background: white;
+  font-size: .84rem;
+  font-weight: 650;
+}
+.agent-dates { display: grid; gap: .75rem; grid-template-columns: repeat(auto-fit, minmax(min(10.5rem, 100%), 1fr)); margin-top: .8rem; }
+.agent-adjust input { padding: .55rem .8rem; margin-top: .4rem; font-weight: 500; }
+.agent-adjust .agent-options { justify-content: end; }
+.agent-compose { border-top: 1px solid var(--line); padding: 1rem var(--gutter) .75rem; }
+.agent-compose textarea { resize: none; flex: 1 1 0; padding: .6rem .8rem; font-size: .91rem; }
+.agent-hint { margin-top: .55rem; justify-content: space-between; font-size: .78rem; color: var(--muted); }
+.agent-hint span { flex-wrap: nowrap; flex: 1 1 0; }
+.agent-hint button { color: var(--blue); font-weight: 700; padding: .45rem .25rem; }
+.agent-hint button:hover { text-decoration: underline; }
+
+/* Progress is step-based. No estimated completion percentage. */
+.run-progress {
+  --progress: var(--blue);
+  display: grid;
+  gap: 1rem;
+  padding: clamp(1rem, 3vw, 1.5rem);
+  overflow-wrap: anywhere;
+}
+.run-progress[data-state='attention'] { --progress: #966100; }
+.run-progress[data-state='stopped'] { --progress: #a22b41; }
+.run-progress h2 svg, .run-progress [role='status'] { color: var(--progress); }
+.run-progress button { color: #a22b41; min-height: 2.25rem; border-color: #efc0c7; }
+.run-progress button:hover:enabled { background: #fff1f1; }
+.run-progress ol { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .5rem; }
+.run-progress li { color: var(--muted); text-align: center; font-size: .8rem; font-weight: 650; }
+.run-progress li::before {
+  display: block;
+  content: '';
+  height: .38rem;
+  margin-bottom: .5rem;
+  background: var(--line);
+  border-radius: 1rem;
+}
+.run-progress li.reached::before { background: var(--blue); }
+.run-progress li[aria-current] { color: var(--progress); }
+.run-progress li[aria-current]::before { background: var(--progress); }
+.run-progress dl {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .6rem 1.5rem;
+  border-top: 1px solid var(--line);
+  padding-top: .9rem;
+  font-size: .8rem;
+}
+.run-progress dt { color: var(--muted); }
+.run-progress dd { margin-top: .15rem; font-weight: 650; font-variant-numeric: tabular-nums; }
+
+@media (max-width: 35rem) {
+  .flight-chat { margin-top: .3rem; }
+  .flight-intro { gap: .45rem; margin-bottom: 1.2rem; }
+  .flight-intro p { font-size: .9rem; }
+  .flight-room .chat-primary, .flight-examples span { width: 100%; }
+  .flight-examples button { font-size: .75rem; gap: .2rem; padding-inline: .45rem; }
+  .flight-examples { gap: .4rem; }
+  .agent-dialog { border-radius: 1.15rem; }
+  .agent-panel { max-height: 96dvh; }
+  .agent-compose textarea, .agent-adjust input { font-size: 1rem; }
+  .agent-compose .chat-primary { padding: .65rem .7rem; gap: .25rem; }
+  .agent-options button { padding-inline: .65rem; }
+  .chat-bubble { padding: .8rem; }
+  .agent-budget { font-size: .76rem; padding: .75rem; }
+  .run-progress dl > div { flex: 1 1 calc(50% - .8rem); min-width: 0; }
+}
+
+@media (max-height: 32rem) {
+  .agent-panel { max-height: 98dvh; }
+  .agent-header, .agent-compose { padding-block: .35rem; }
+  .agent-hint { margin-top: .15rem; }
+  .agent-context { margin-top: .25rem; max-height: 2.8rem; overflow: auto; }
+  .agent-compose textarea { height: 2.85rem; }
+}

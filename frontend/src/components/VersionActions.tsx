@@ -1,3 +1,4 @@
+import { Check, CircleCheck, GitCompare, PencilLine, TrainFront } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { ApiError } from '../api/client'
@@ -9,8 +10,6 @@ const MESSAGES: Record<string, string> = {
   INPUT_VERSION_CONFLICT: 'Your trip inputs changed after this plan was made. Plan again to get an up-to-date version.',
   EVIDENCE_EXPIRED: 'Some prices or times in this plan have expired. Plan again to refresh them.',
 }
-
-const nextStep = 'rounded-md border border-[#086053] px-4 py-2 font-semibold text-[#07564c] no-underline!'
 
 export default function VersionActions({ onReplanned, version, currentAcceptedId, onChanged, compareTo, simulateTo }: {
   onReplanned: (id: string, preferences: string[], signal: AbortSignal) => Promise<void>
@@ -74,45 +73,41 @@ export default function VersionActions({ onReplanned, version, currentAcceptedId
     finally { setBusy(null) }
   }
 
-  return <section aria-labelledby="decision-heading" className="grid gap-3 rounded-xl border border-[#cddad5] bg-white p-5">
-    <h2 id="decision-heading" className="text-lg font-bold">Your decision</h2>
-
-    {version.state === 'Accepted' && <p role="status" className="font-semibold text-[#07564c]">✓ This is your accepted plan.</p>}
+  return <section aria-labelledby="decision-heading" className="st-card result-panel grid gap-3">
+    <h2 id="decision-heading">Your decision</h2>
+    {version.state === 'Accepted' && <p role="status" className="flex items-center gap-2 text-sm font-semibold text-[var(--blue)]">
+      <CircleCheck size={16} aria-hidden="true" /> This is your accepted plan.
+    </p>}
     {version.state === 'Rejected' && <p role="status">You rejected this version. Your accepted plan is unchanged.</p>}
     {version.state === 'Historical' && <p role="status">This plan was replaced by a newer accepted version.</p>}
+    {isCandidate && !isValid && <p className="text-sm text-[#795000]">
+      This plan can’t be accepted until the issues are resolved. You can reject it or <Link to={editUrl} className="font-bold">plan again</Link> with different inputs.
+    </p>}
 
-    {(!isCandidate || isValid) && <Link className={`${nextStep} justify-self-start`} to={editUrl}>
-      Plan again
+    {isCandidate && isValid && <button type="button" onClick={accept} disabled={busy !== null} className="result-action primary">
+      <Check size={18} aria-hidden="true" />
+      {busy === 'accept' ? 'Accepting…' : 'Accept this version'}
+    </button>}
+    {compareTo && <Link to={compareTo.to} className="result-action">
+      <GitCompare size={17} aria-hidden="true" /> {compareTo.label}
     </Link>}
-    {isCandidate && <>
-      {!isValid && <p className="text-[#5c4300]">
-        This plan can&apos;t be accepted: it is <strong>{version.validation.status}</strong>.
-        You can reject it, or <Link to={editUrl} className="font-semibold">plan again</Link> with different inputs.
-      </p>}
-      <div className="flex flex-wrap gap-3">
-        {isValid && <button type="button" onClick={accept} disabled={busy !== null}
-          className="rounded-md bg-[#086053] px-4 py-2.5 font-semibold text-white disabled:opacity-60">
-          {busy === 'accept' ? 'Accepting…' : 'Accept this version'}
-        </button>}
-        <button type="button" onClick={reject} disabled={busy !== null}
-          className="rounded-md border border-[#8f2632] px-4 py-2 font-semibold text-[#8f2632] disabled:opacity-60">
-          {busy === 'reject' ? 'Rejecting…' : 'Reject'}
-        </button>
-      </div>
-    </>}
-
-    {(compareTo || simulateTo) && <div className="flex flex-wrap items-center gap-3">
-      {version.state === 'Accepted' && <button type="button" onClick={shorterCommute}
-        disabled={busy !== null} className={`${nextStep} disabled:opacity-60`}>
-        {busy === 'replan' ? 'Finding a shorter commute…' : '缩短通勤 · Shorter commute'}
+    {version.state === 'Accepted' && (compareTo || simulateTo) && <button type="button" onClick={shorterCommute}
+      disabled={busy !== null} className="result-action primary">
+      <TrainFront size={17} aria-hidden="true" />
+      {busy === 'replan' ? 'Finding a shorter commute…' : '缩短通勤 · Shorter commute'}
+    </button>}
+    <div className="flex flex-wrap gap-2">
+      {(!isCandidate || isValid) && <Link className="result-action grow" to={editUrl}>
+        <PencilLine size={16} aria-hidden="true" /> Plan again
+      </Link>}
+      {isCandidate && <button type="button" onClick={reject} disabled={busy !== null} className="result-action danger grow">
+        {busy === 'reject' ? 'Rejecting…' : 'Reject'}
       </button>}
-      {compareTo && <Link to={compareTo.to} className={nextStep}>{compareTo.label}</Link>}
-      {simulateTo && <>
-        <Link to={simulateTo} className={nextStep}>Simulate booking</Link>
-        <span className="text-sm text-[#4e615b]">No real booking or payment.</span>
-      </>}
+    </div>
+    {simulateTo && <div className="grid gap-1 border-t border-[var(--line)] pt-3 text-sm">
+      <Link to={simulateTo} className="justify-self-start font-bold">Simulate booking</Link>
+      <span className="text-xs text-[var(--muted)]">No real booking or payment.</span>
     </div>}
-
     {error && <p role="alert" className="font-medium text-[#8f2632]">{error}</p>}
   </section>
 }

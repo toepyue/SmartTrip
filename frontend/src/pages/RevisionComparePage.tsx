@@ -1,3 +1,5 @@
+import { ArrowLeft, Check, LockKeyhole } from 'lucide-react'
+import './results.css'
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
@@ -23,12 +25,12 @@ function lodging(version: Version) {
   }
 }
 
-function Change({ before, after, currency }: { before: string | null; after: string | null; currency: string }) {
-  if (before === null || after === null) return <span className="text-[#4e615b]">Unknown</span>
+function Change({ before, after, currency, headroom = false }: { before: string | null; after: string | null; currency: string; headroom?: boolean }) {
+  if (before === null || after === null) return <span className="text-[var(--muted)]">Unknown</span>
   const diff = subtractAmounts(after, before)
-  if (/^-?0+(\.0+)?$/.test(diff)) return <span className="text-[#4e615b]">No change</span>
+  if (/^-?0+(\.0+)?$/.test(diff)) return <span className="text-[var(--muted)]">No change</span>
   const up = !diff.startsWith('-')
-  return <span className={`font-semibold ${up ? 'text-[#8f2632]' : 'text-[#07564c]'}`}>
+  return <span className={`font-semibold ${up !== headroom ? 'text-[#8f2632]' : 'text-[var(--blue)]'}`}>
     {up ? '+' : ''}{formatAmount(diff, currency)}
   </span>
 }
@@ -36,11 +38,11 @@ function Change({ before, after, currency }: { before: string | null; after: str
 function Row({ label, before, after, change, strong }: {
   label: string; before: ReactNode; after: ReactNode; change: ReactNode; strong?: boolean
 }) {
-  return <tr className={`border-b border-[#e3ece9] ${strong ? 'font-semibold' : ''}`}>
-    <th scope="row" className="py-2 pr-3 text-left font-normal">{label}</th>
-    <td className="py-2 pr-3 text-right tabular-nums">{before}</td>
-    <td className="py-2 pr-3 text-right tabular-nums">{after}</td>
-    <td className="py-2 text-right tabular-nums">{change}</td>
+  return <tr className={strong ? 'compare-total' : undefined}>
+    <th scope="row">{label}</th>
+    <td><span aria-hidden="true">Accepted</span>{before}</td>
+    <td><span aria-hidden="true">Candidate</span>{after}</td>
+    <td><span aria-hidden="true">Change</span>{change}</td>
   </tr>
 }
 
@@ -105,7 +107,7 @@ export default function RevisionComparePage() {
   usePageTitle(pair || notice ? 'Compare versions' : null)
 
   if (error && !pair) return <p role="alert">{error}</p>
-  if (notice) return <section className="rounded-xl border border-[#cddad5] bg-white p-5">
+  if (notice) return <section className="trip-results st-card p-6">
     <h1>Compare versions</h1>
     <p className="mt-2">{notice}</p>
     <Link to={`/trips/${tripId}`} className="mt-3 inline-block font-semibold">Back to the trip</Link>
@@ -127,31 +129,36 @@ export default function RevisionComparePage() {
   const canAccept = candidate.state === 'Candidate' && candidate.validation.status === 'Valid against evidence'
   const money = (v: string | null | undefined) => v == null ? 'Unknown' : formatAmount(v, currency)
 
-  return <section className="mx-auto grid max-w-5xl gap-4">
-    <Link className="font-semibold" to={`/trips/${tripId}?version=${candidate.base_version_id ?? current.version_id}`}>← Back to previous plan</Link>
-    <h1>Compare versions</h1>
-    <p className="text-[#4e615b]">Your accepted plan (version {current.version_num}) next to the new candidate (version {candidate.version_num}).</p>
+  return <section className="trip-results">
+    <Link className="result-back" to={`/trips/${tripId}?version=${candidate.base_version_id ?? current.version_id}`}>
+      <ArrowLeft size={16} aria-hidden="true" /> Back to previous plan
+    </Link>
+    <header className="result-heading">
+      <div>
+        <h1>Compare versions</h1>
+        <p className="mt-2 text-sm font-semibold text-[var(--muted)]">Accepted version {current.version_num} and candidate version {candidate.version_num}</p>
+      </div>
+      <ValidationBanner status={candidate.validation.status} reasons={candidate.validation.reasons} />
+    </header>
 
-    <ValidationBanner status={candidate.validation.status} reasons={candidate.validation.reasons} />
-
-    <div className="overflow-x-auto rounded-xl border border-[#cddad5] bg-white p-5">
-      <table className="w-full min-w-[34rem]">
-        <caption className="mb-2 text-left text-lg font-bold">What changes</caption>
+    <div className="st-card result-panel">
+      <table className="version-table">
+        <caption className="mb-3 text-left text-lg font-extrabold">What changes</caption>
         <thead>
-          <tr className="border-b-2 border-[#cddad5] text-sm text-[#4e615b]">
-            <th scope="col" className="py-2 pr-3 text-left font-semibold"><span className="sr-only">Item</span></th>
-            <th scope="col" className="py-2 pr-3 text-right font-semibold">Version {current.version_num} (accepted)</th>
-            <th scope="col" className="py-2 pr-3 text-right font-semibold">Version {candidate.version_num} (candidate)</th>
-            <th scope="col" className="py-2 text-right font-semibold">Change</th>
+          <tr>
+            <th scope="col">Item</th>
+            <th scope="col">Version {current.version_num} (accepted)</th>
+            <th scope="col">Version {candidate.version_num} (candidate)</th>
+            <th scope="col">Change</th>
           </tr>
         </thead>
         <tbody>
           <Row label="Hotel option" before={hotelBefore.id} after={hotelAfter.id}
-            change={hotelBefore.id === hotelAfter.id ? <span className="text-[#4e615b]">No change</span> : 'Different hotel'} />
+            change={hotelBefore.id === hotelAfter.id ? <span className="text-[var(--muted)]">No change</span> : 'Different hotel'} />
           <Row label="Commute to office" before={hotelBefore.commute === null ? '—' : `${hotelBefore.commute} min`}
             after={hotelAfter.commute === null ? '—' : `${hotelAfter.commute} min`}
             change={hotelBefore.commute === null || hotelAfter.commute === null ? '—'
-              : hotelAfter.commute === hotelBefore.commute ? <span className="text-[#4e615b]">No change</span>
+              : hotelAfter.commute === hotelBefore.commute ? <span className="text-[var(--muted)]">No change</span>
               : `${hotelAfter.commute > hotelBefore.commute ? '+' : '−'}${Math.abs(hotelAfter.commute - hotelBefore.commute)} min`} />
           {categories.map(c => <Row key={c} label={CATEGORY_LABEL[c]}
             before={money(before?.category_totals[c])} after={money(after?.category_totals[c])}
@@ -159,25 +166,25 @@ export default function RevisionComparePage() {
           <Row strong label="Total" before={money(before?.grand_total)} after={money(after?.grand_total)}
             change={<Change before={before?.grand_total ?? null} after={after?.grand_total ?? null} currency={currency} />} />
           <Row label="Remaining budget" before={money(before?.headroom)} after={money(after?.headroom)}
-            change={<Change before={before?.headroom ?? null} after={after?.headroom ?? null} currency={currency} />} />
+            change={<Change before={before?.headroom ?? null} after={after?.headroom ?? null} currency={currency} headroom />} />
         </tbody>
       </table>
     </div>
 
-    <section className="rounded-xl border border-[#cddad5] bg-white p-5">
-      <h2 className="text-lg font-bold">Fixed events</h2>
-      <p className={`mt-1 font-semibold ${meetingsUnchanged ? 'text-[#07564c]' : 'text-[#8f2632]'}`}>
+    {(lockedBefore.length > 0 || lockedAfter.length > 0) && <section className="st-card result-panel">
+      <h2><LockKeyhole size={18} aria-hidden="true" /> Fixed events</h2>
+      <p className={`mt-1 font-semibold ${meetingsUnchanged ? 'text-[var(--blue)]' : 'text-[#8f2632]'}`}>
         {meetingsUnchanged ? 'Unchanged in the new version.' : 'Changed in the new version. Check the times below.'}
       </p>
       <ul className="mt-2 grid gap-1">
         {lockedAfter.map(item => <li key={item.item_id}>
           {formatDay(localDate(item.start_utc, item.tz))}, {formatTime(item.start_utc, item.tz)}–{formatTime(item.end_utc, item.tz)} · {item.title}
-          <span className="ml-2 rounded bg-[#e3ece9] px-2 py-0.5 text-xs font-bold">LOCKED</span>
+          <span className="result-tag is-locked ml-2">LOCKED</span>
         </li>)}
       </ul>
-    </section>
+    </section>}
 
-    <section aria-labelledby="compare-decision" className="grid gap-3 rounded-xl border border-[#cddad5] bg-white p-5">
+    <section aria-labelledby="compare-decision" className="st-card result-panel grid gap-3">
       <h2 id="compare-decision" className="text-lg font-bold">Your decision</h2>
       {!canAccept && candidate.state === 'Candidate' && <p className="text-[#5c4300]">
         Version {candidate.version_num} can&apos;t be accepted: it is <strong>{candidate.validation.status}</strong>.
@@ -185,11 +192,12 @@ export default function RevisionComparePage() {
       {candidate.state !== 'Candidate' && <p>Version {candidate.version_num} is already {candidate.state.toLowerCase()}.</p>}
       {candidate.state === 'Candidate' && <div className="flex flex-wrap gap-3">
         {canAccept && <button type="button" onClick={accept} disabled={busy !== null}
-          className="rounded-md bg-[#086053] px-4 py-2.5 font-semibold text-white disabled:opacity-60">
+          className="result-action primary">
+          <Check size={17} aria-hidden="true" />
           {busy === 'accept' ? 'Accepting…' : `Accept version ${candidate.version_num}`}
         </button>}
         <button type="button" onClick={keep} disabled={busy !== null}
-          className="rounded-md border border-[#086053] px-4 py-2 font-semibold text-[#07564c] disabled:opacity-60">
+          className="result-action">
           {busy === 'keep' ? 'Keeping…' : `Keep version ${current.version_num}`}
         </button>
       </div>}

@@ -1,6 +1,11 @@
 // UI-01 行程录入与授权（王华川 / P4）
-// 左侧：自然语言目标 → [Review extracted inputs] → 结构化字段与固定日程；右侧：演示数据确认与可选模型授权。
+// 左侧录入目标与固定日程，右侧核对行程摘要、数据来源和权限。
 import { useEffect, useRef, useState } from 'react'
+import {
+  ArrowLeft, ArrowRight, CalendarDays, CalendarPlus, Check, CircleAlert, CircleDot,
+  Earth, Languages, LoaderCircle, LockKeyhole, MapPin, MapPinned, Plane, Plus,
+  Save, Sparkles, Trash2, Wallet,
+} from 'lucide-react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import type { FormEvent, MouseEvent, ReactNode } from 'react'
 import { ApiError } from '../api/client'
@@ -11,16 +16,17 @@ import RunProgressBar from '../components/RunProgressBar'
 import { APPLY_DRAFT_EVENT, DEFER_TO_FORM_EVENT, openProactiveAgent } from '../lib/agentBridge'
 import { draftKey, loadForm, restoreVersion, saveForm } from '../lib/tripDrafts'
 import { usePageTitle } from '../lib/usePageTitle'
+import { inclusiveDays } from '../lib/time'
 import type { ConfirmTripResponse, Currency, Run, SystemMode, TripDraft } from '../types/smarttrip'
 import {
   applyDraft, emptyForm, FIELD_LABEL, newEventRow, SERVER_FIELD, validateTripForm,
 } from '../lib/tripValidation'
 import type { EventRow, FieldErrors, TripForm } from '../lib/tripValidation'
+import { tripIdeas } from '../lib/tripIdeas'
+import './TripInputPage.css'
 
-
-const input = 'w-full min-w-0 rounded-lg border border-[#8ca09a] bg-white px-3 py-2 text-[#162a2c] transition-colors focus:border-[#086053] aria-[invalid=true]:border-[#8f2632] aria-[invalid=true]:border-2'
-const primary = 'rounded-xl bg-[#086053] px-4 py-2.5 font-bold text-white shadow-xs hover:bg-[#0a7464] disabled:opacity-60'
-const secondary = 'rounded-xl border border-[#086053] bg-white px-4 py-2 font-semibold text-[#07564c] hover:bg-[#eef6f3] disabled:opacity-60'
+const input = 'plan-input'
+const secondary = 'plan-btn plan-btn-secondary'
 const CURRENCIES: Currency[] = ['CNY', 'USD', 'EUR', 'GBP', 'JPY', 'HKD', 'SGD']
 const TIME_ZONES = [
   'Asia/Tokyo', 'Asia/Shanghai', 'Asia/Hong_Kong', 'Asia/Taipei', 'Asia/Seoul', 'Asia/Singapore',
@@ -53,11 +59,11 @@ const CITY_TIMEZONES: Record<string, string> = {
 function Field({ id, label, hint, error, children }: {
   id: string; label: string; hint?: string; error?: string; children: ReactNode
 }) {
-  return <div className="grid content-start gap-1">
-    <label htmlFor={id} className="font-semibold">{label}</label>
+  return <div className="plan-field">
+    <label htmlFor={id}>{label}</label>
     {children}
-    {hint && <small id={`${id}-hint`} className="text-[#4e615b]">{hint}</small>}
-    {error && <small id={`${id}-error`} className="font-medium text-[#8f2632]">{error}</small>}
+    {hint && <small id={`${id}-hint`}>{hint}</small>}
+    {error && <small id={`${id}-error`} className="plan-error">{error}</small>}
   </div>
 }
 
@@ -77,6 +83,35 @@ function describe(id: string, error?: string, hint?: boolean) {
   return { id, 'aria-invalid': error ? true : undefined, 'aria-describedby': ids || undefined }
 }
 
+function TripOverview({ form }: { form: TripForm }) {
+  const { origin, destination, startDate, endDate, budgetAmount, currency } = form
+  const days = inclusiveDays(startDate, endDate)
+  // Calendar inputs already use the destination's date. Do not shift them to the device's time zone.
+  const formatDate = (value: string) => new Date(value + 'T00:00:00Z').toLocaleDateString('en-GB', {
+    day: 'numeric', month: 'short', timeZone: 'UTC',
+    year: startDate.slice(0, 4) !== endDate.slice(0, 4) ? 'numeric' : undefined,
+  })
+  return <div className="plan-ticket">
+    <h2>Trip overview</h2>
+    <div className="plan-route">
+      <strong>{origin.trim() || 'From'}</strong>
+      <span><Plane size={18} aria-hidden="true" /><span className="sr-only">to</span></span>
+      <strong>{destination.trim() || 'To'}</strong>
+    </div>
+    <div className="plan-ticket-row">
+      <CalendarDays size={16} aria-hidden="true" />
+      {startDate && endDate && Number.isFinite(days)
+        ? <span>{formatDate(startDate)} – {formatDate(endDate)} · {days > 0 && days <= 7
+            ? `${days} ${days === 1 ? 'day' : 'days'}` : 'Check dates'}</span>
+        : 'Dates to be set'}
+    </div>
+    <div className="plan-ticket-row">
+      <Wallet size={16} aria-hidden="true" />
+      <span>{budgetAmount.trim() ? `${currency} ${budgetAmount.trim()} budget` : 'Budget to be set'}</span>
+    </div>
+  </div>
+}
+
 export default function TripInputPage({ accountId }: { accountId: string }) {
   const { id, versionId } = useParams()
   const location = useLocation()
@@ -87,7 +122,13 @@ export default function TripInputPage({ accountId }: { accountId: string }) {
 function TripEditor({ storageKey, accountId }: { storageKey: string; accountId: string }) {
   const { id, versionId } = useParams()
   const back = id && versionId ? `/trips/${encodeURIComponent(id)}?version=${encodeURIComponent(versionId)}` : null
-  const [initial] = useState(() => loadForm(storageKey))
+  const { state } = useLocation()
+  const [initial] = useState(() => {
+    const saved = loadForm(storageKey)
+    if (saved || back) return saved
+    const idea = tripIdeas.find(item => item.destination === state?.idea)
+    return idea ? { ...emptyForm, ...idea, timezone: CITY_TIMEZONES[idea.destination.toLowerCase()] } : null
+  })
   const [form, setForm] = useState<TripForm>(initial ?? emptyForm)
   const autoTzRef = useRef(initial && CITY_TIMEZONES[initial.destination.trim().toLowerCase()] === initial.timezone
     ? initial.timezone : '')
@@ -140,6 +181,8 @@ function TripEditor({ storageKey, accountId }: { storageKey: string; accountId: 
   const navigate = useNavigate()
   const running = run?.status === 'Queued' || run?.status === 'Running'
   const isLive = !USE_MOCK && sysMode?.data_mode === 'LIVE'
+  const isDemo = USE_MOCK || sysMode?.data_mode === 'MOCK'
+  const language = /[\u4e00-\u9fff]/.test(form.rawGoal || form.destination || form.origin) ? 'zh' : 'en'
 
   useEffect(() => () => pollRef.current?.abort(), [])
   useEffect(() => {
@@ -251,7 +294,7 @@ function TripEditor({ storageKey, accountId }: { storageKey: string; accountId: 
         openProactiveAgent({
           tripId,
           initialDraft: mergedDraft,
-          language: /[\u4e00-\u9fff]/.test(form.rawGoal) ? 'zh' : 'zh',
+          language,
           modelConsent: form.modelConsent,
           mode: 'collect_missing',
           firstMissingField: remaining[0],
@@ -302,7 +345,7 @@ function TripEditor({ storageKey, accountId }: { storageKey: string; accountId: 
             currency: form.currency || null,
             preferences: form.preferences.split(/[,\n]/).map(s => s.trim()).filter(Boolean),
           },
-          language: 'zh',
+          language,
           modelConsent: form.modelConsent,
           mode: 'collect_missing',
           firstMissingField: missingTripFields[0],
@@ -357,6 +400,7 @@ function TripEditor({ storageKey, accountId }: { storageKey: string; accountId: 
   const fieldError = (name: string) => errors[name]
   const eventError = (row: EventRow, f: string) => errors[`event.${row.key}.${f}`]
   const labelFor = (key: string) => {
+    if (key === 'demo_ack' && isLive) return 'Live data acknowledgement'
     if (FIELD_LABEL[key]) return FIELD_LABEL[key]
     const [, rowKey, f] = key.split('.')
     const n = form.events.findIndex(e => e.key === rowKey) + 1
@@ -365,13 +409,13 @@ function TripEditor({ storageKey, accountId }: { storageKey: string; accountId: 
   const inputIdFor = (key: string) => key.startsWith('event.') ? key.replace(/\./g, '-') : key
 
   const questions = [
-    ['origin', form.origin, '你从哪个城市出发？'],
-    ['destination', form.destination, '你想去哪里？'],
-    ['start_date', form.startDate, '哪一天出发？'],
-    ['end_date', form.endDate, '哪一天返程？'],
-    ['timezone', form.timezone, '目的地使用哪个时区？'],
-    ['budget_amount', form.budgetAmount, '整趟旅行的预算是多少？'],
-    ['currency', form.currency, '预算使用哪种货币？'],
+    ['origin', form.origin, 'Where are you leaving from?', '你从哪个城市出发？'],
+    ['destination', form.destination, 'Where would you like to go?', '你想去哪里？'],
+    ['start_date', form.startDate, 'When do you leave?', '哪一天出发？'],
+    ['end_date', form.endDate, 'When do you return?', '哪一天返程？'],
+    ['timezone', form.timezone, 'Which time zone is your destination in?', '目的地使用哪个时区？'],
+    ['budget_amount', form.budgetAmount, 'How much would you like to spend?', '整趟旅行的预算是多少？'],
+    ['currency', form.currency, 'What currency is your budget in?', '预算使用哪种货币？'],
   ]
   const nextQuestion = questions.find(([, value]) => !value.trim())
   const needsAiHint = !form.modelConsent && Boolean(sysMode?.llm_enabled)
@@ -379,237 +423,251 @@ function TripEditor({ storageKey, accountId }: { storageKey: string; accountId: 
 
   usePageTitle(back ? 'Plan again' : 'Plan a trip')
 
-  const returnLink = back && <Link to={back} className="font-semibold underline">← Back to original plan</Link>
-  if (loading) return <section className="grid gap-4">
+  const returnLink = back && <Link to={back} className="plan-return">
+    <ArrowLeft aria-hidden="true" size={16} />Back to original plan
+  </Link>
+  if (loading) return <section className="trip-editor grid gap-4">
     {returnLink}
     {loadError ? <div role="alert">{loadError} <button className={secondary}
       onClick={() => window.location.reload()}>Retry</button></div> : <p role="status">Loading trip details…</p>}
   </section>
 
-  return <section className="mx-auto max-w-6xl">
-    <div>
-      <div className="flex flex-wrap items-center gap-2.5">
+  return <section className="trip-editor">
+    {returnLink}
+    <div className="plan-intro">
+      <div>
         <h1>{back ? 'Plan again' : 'Plan a trip'}</h1>
-        {returnLink}
-        {isLive
-          ? <span className="rounded-md bg-[#d6f5e6] px-2.5 py-0.5 text-xs font-bold text-[#07564c]">LIVE</span>
-          : (USE_MOCK || sysMode?.data_mode === 'MOCK') && <span className="rounded-md bg-[#fff1c2] px-2.5 py-0.5 text-xs font-bold text-[#5c4300]">MOCK</span>}
-        {sysMode?.llm_enabled && <span className="rounded-md bg-[#e3ece9] px-2.5 py-0.5 text-xs font-semibold text-[#07564c]">AI configured</span>}
+        <p>{back ? 'Change your details to create a new trip. Your original plan stays saved.'
+          : 'Plan 1–7 days in one destination for one traveller.'}</p>
       </div>
-      <p className="mt-1 text-sm text-[#4a5e5a]">One traveller, one destination, 1–7 days. Nothing is booked or charged.</p>
+      <div className="plan-status">
+        {isLive && <span><span className="plan-dot" />Live quotes</span>}
+        {isDemo && <span className="plan-demo">Demo data · MOCK</span>}
+        {sysMode?.llm_enabled && <span><Sparkles size={15} aria-hidden="true" />AI configured</span>}
+      </div>
     </div>
 
-    {back && <p className="mt-2 text-[#07564c]">Change only what you need. Planning creates a new trip and keeps the original.</p>}
-    {saved !== null && <p role="status" className="mt-1 text-sm text-[#4e615b]">
-      {saved ? 'Draft saved on this device for 24 hours or until sign-out. Confirm permissions again before planning.'
-        : 'Local storage unavailable. Your edits may be lost when you leave.'}
-    </p>}
-
     {(errorList.length > 0 || formError) && (
-      <div ref={summaryRef} tabIndex={-1} role="alert" className="mt-4 rounded-xl border-2 border-[#8f2632] bg-[#fdf1f2] p-4">
-        <p className="font-semibold text-[#8f2632]">{formError || 'Please fix the following before continuing:'}</p>
+      <div ref={summaryRef} tabIndex={-1} role="alert" className="plan-alert">
+        <p className="font-bold">{formError || 'Check these details before planning'}</p>
         {errorList.length > 0 && <ul className="mt-2 list-disc pl-5">
           {errorList.map(([key, message]) => <li key={key}>
-            <a href={`#${inputIdFor(key)}`} onClick={e => jumpToField(e, inputIdFor(key))} className="text-[#8f2632]! underline">{labelFor(key)}: {message}</a>
+            <a href={`#${inputIdFor(key)}`} onClick={e => jumpToField(e, inputIdFor(key))}>{labelFor(key)}: {message}</a>
           </li>)}
         </ul>}
       </div>
     )}
 
-    <form noValidate onSubmit={submit} className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(19rem,1fr)]">
-      <div className="grid gap-6">
-        {/* 1. 自然语言目标 */}
-        <fieldset className="st-card p-6">
-          <legend className="float-left mb-4 w-full text-lg font-bold text-[#112426]">Describe your trip</legend>
-          <div className="clear-left grid gap-3">
-          <Field id="raw_goal" label="Travel goal" error={fieldError('raw_goal')}
-            hint="Optional. English or Chinese. Example: Fly from Shanghai to London on Dec 20 for 3 days, budget 20000 CNY, client meeting on Dec 21 10:00-11:30 at Canary Wharf.">
-            <textarea {...describe('raw_goal', fieldError('raw_goal'), true)} rows={3} className={input}
+    <form noValidate onSubmit={submit} className="plan-layout">
+      <div className="plan-sections">
+        <fieldset className="st-card">
+          <legend><Sparkles aria-hidden="true" />Describe your trip <small>Optional</small></legend>
+          <div className="plan-prompt">
+            <label className="sr-only" htmlFor="raw_goal">Travel goal</label>
+            <textarea {...describe('raw_goal', fieldError('raw_goal'), true)} rows={3}
+              placeholder={isDemo ? 'Shanghai to Tokyo, Nov 16–18, 2026. Budget CNY 5,000.'
+                : 'Shanghai to London, Dec 20–23. Budget CNY 20,000. Meeting on Dec 21, 10:00–11:30 at Canary Wharf.'}
               value={form.rawGoal} onChange={e => update('rawGoal', e.target.value)} />
-          </Field>
-          <div>
-            <button type="button" className={secondary} disabled={busy !== null} onClick={reviewGoal}>
-              {busy === 'extract' ? 'Extracting trip details…' : 'Extract & fill form'}
-            </button>
-          </div>
-          {missing && <div role="status" className="grid gap-1 rounded-md bg-[#eef5f2] p-3">
-            {extractInfo?.extractor === 'llm' && <p>AI filled trip details. Please review them below.</p>}
-            {form.events.map(row => <p key={row.key} className="text-sm font-semibold text-[#07564c]">
-              LOCKED · {row.date} {row.start}–{row.end} · {row.title}{row.location && ' · ' + row.location}
-            </p>)}
-            {nextQuestion ? <div>
-              <strong>{nextQuestion[2]}</strong>{' '}
-              <a className="underline" href={'#' + nextQuestion[0]}
-                onClick={e => jumpToField(e, nextQuestion[0])}>
-                填写 {labelFor(nextQuestion[0])}
-              </a>
-            </div> : <p>旅行信息已填齐，请核对后开始规划。</p>}
-            {extractInfo?.warnings.map((w, i) => <p key={i} className="text-sm text-[#5c4300]">{w}</p>)}
-          </div>}
-          </div>
-        </fieldset>
-
-        {/* 2. 结构化字段 */}
-        <fieldset className="st-card p-6">
-          <legend className="float-left mb-4 w-full text-lg font-bold text-[#112426]">Trip details</legend>
-          <div className="clear-left grid gap-4 sm:grid-cols-2">
-              <Field id="origin" label="From" error={fieldError('origin')}>
-            <input {...describe('origin', fieldError('origin'))} className={input} autoComplete="off"
-              value={form.origin} onChange={e => update('origin', e.target.value)} />
-          </Field>
-          <Field id="destination" label="To" hint="One destination only." error={fieldError('destination')}>
-            <input {...describe('destination', fieldError('destination'), true)} className={input} autoComplete="off"
-              value={form.destination} onChange={e => update('destination', e.target.value)} />
-          </Field>
-          <Field id="start_date" label="Start date" error={fieldError('start_date')}>
-            <input {...describe('start_date', fieldError('start_date'))} type="date" className={input}
-              value={form.startDate} onChange={e => update('startDate', e.target.value)} />
-          </Field>
-          <Field id="end_date" label="End date" hint="Both dates count. 1–7 days." error={fieldError('end_date')}>
-            <input {...describe('end_date', fieldError('end_date'), true)} type="date" className={input}
-              min={form.startDate || undefined} value={form.endDate} onChange={e => update('endDate', e.target.value)} />
-          </Field>
-          <Field id="timezone" label="Time zone" hint="Destination time zone, e.g. Asia/Tokyo." error={fieldError('timezone')}>
-            <input {...describe('timezone', fieldError('timezone'), true)} className={input} list="tz-options"
-              autoComplete="off" spellCheck={false} value={form.timezone} onChange={e => update('timezone', e.target.value)} />
-            <datalist id="tz-options">{TIME_ZONES.map(tz => <option key={tz} value={tz} />)}</datalist>
-          </Field>
-          <div className="grid grid-cols-[minmax(0,1fr)_7rem] gap-3">
-            <Field id="budget_amount" label="Budget" error={fieldError('budget_amount')}>
-              <input {...describe('budget_amount', fieldError('budget_amount'))} inputMode="decimal" className={input}
-                autoComplete="off" value={form.budgetAmount} onChange={e => update('budgetAmount', e.target.value)} />
-            </Field>
-            <Field id="currency" label="Currency" error={fieldError('currency')}>
-              <select {...describe('currency', fieldError('currency'))} className={input} value={form.currency}
-                onChange={e => update('currency', e.target.value as TripForm['currency'])}>
-                <option value="">Choose</option>
-                {(sysMode?.supported_currencies ?? CURRENCIES).map(c => <option key={c} value={c}>{c}</option>)}
-              </select>
-            </Field>
-          </div>
-          <div className="sm:col-span-2">
-            <Field id="preferences" label="Preferences" hint="Separate preferences with commas. Free time can include optional walks. Enter “no activities” to skip them.">
-              <input {...describe('preferences', undefined, true)} className={input} autoComplete="off"
-                value={form.preferences} onChange={e => update('preferences', e.target.value)} />
-            </Field>
-          </div>
-          </div>
-        </fieldset>
-
-        {/* 3. 固定日程（硬约束，规划时不会被移动） */}
-        <fieldset className="st-card p-6">
-          <legend className="float-left mb-4 w-full text-lg font-bold text-[#112426]">Fixed events</legend>
-          <div className="clear-left grid gap-4">
-          <p className="text-[#4e615b]">Meetings that cannot move. Times are local to the trip's time zone
-            {form.timezone.trim() ? ` (${form.timezone.trim()})` : ''}. Each one is <strong>LOCKED</strong> during planning.</p>
-          {form.events.length === 0 && <p className="italic text-[#4e615b]">No fixed events.</p>}
-          {form.events.map((row, i) => {
-            const id = (f: string) => `event-${row.key}-${f}`
-            return <div key={row.key} className="grid gap-3 rounded-lg border border-[#cddad5] p-4 sm:grid-cols-2">
-              <div className="flex items-center justify-between sm:col-span-2">
-                <h2 className="font-semibold">Fixed event {i + 1} <span className="ml-2 rounded bg-[#e3ece9] px-2 py-0.5 text-xs font-bold">LOCKED</span></h2>
-                <button type="button" className="text-[#8f2632] underline" aria-label={`Remove fixed event ${i + 1}`}
-                  onClick={() => { setForm(f => ({ ...f, events: f.events.filter(e => e.key !== row.key) })); setConfirmed(null) }}>Remove</button>
-              </div>
-              <Field id={id('title')} label="Title" error={eventError(row, 'title')}>
-                <input {...describe(id('title'), eventError(row, 'title'))} className={input}
-                  value={row.title} onChange={e => updateEvent(row.key, { title: e.target.value })} />
-              </Field>
-              <Field id={id('location')} label="Location (optional)">
-                <input id={id('location')} className={input}
-                  value={row.location} onChange={e => updateEvent(row.key, { location: e.target.value })} />
-              </Field>
-              <Field id={id('date')} label="Date" error={eventError(row, 'date')}>
-                <input {...describe(id('date'), eventError(row, 'date'))} type="date" className={input}
-                  min={form.startDate || undefined} max={form.endDate || undefined}
-                  value={row.date} onChange={e => updateEvent(row.key, { date: e.target.value })} />
-              </Field>
-              <div className="grid grid-cols-2 gap-3">
-                <Field id={id('start')} label="Starts" error={eventError(row, 'start')}>
-                  <input {...describe(id('start'), eventError(row, 'start'))} type="time" className={input}
-                    value={row.start} onChange={e => updateEvent(row.key, { start: e.target.value })} />
-                </Field>
-                <Field id={id('end')} label="Ends" error={eventError(row, 'end')}>
-                  <input {...describe(id('end'), eventError(row, 'end'))} type="time" className={input}
-                    value={row.end} onChange={e => updateEvent(row.key, { end: e.target.value })} />
-                </Field>
-              </div>
+            <div className="plan-prompt-bar">
+              <small id="raw_goal-hint"><Languages size={16} aria-hidden="true" />English or Chinese</small>
+              <button type="button" className={secondary} disabled={busy !== null || running} onClick={reviewGoal}>
+                {busy === 'extract' ? <><LoaderCircle className="animate-spin" size={16} aria-hidden="true" />Extracting trip details…</>
+                  : <>Extract &amp; fill form <ArrowRight size={16} aria-hidden="true" /></>}
+              </button>
             </div>
-          })}
-          <div>
-            <button type="button" className={secondary}
-              onClick={() => { setForm(f => ({ ...f, events: [...f.events, newEventRow({ date: f.startDate })] })); setConfirmed(null) }}>
-              Add fixed event
-            </button>
           </div>
+          {fieldError('raw_goal') && <small id="raw_goal-error" className="plan-error">{fieldError('raw_goal')}</small>}
+          {missing && <div role="status" className="plan-response">
+            {extractInfo?.extractor === 'llm' && <p>AI filled in your trip details. Review them below.</p>}
+            {form.events.map(row => <p key={row.key} className="font-semibold">
+              <LockKeyhole size={14} aria-label="Locked" className="inline" /> {row.date} {row.start}–{row.end} · {row.title}{row.location && ' · ' + row.location}
+            </p>)}
+            {nextQuestion ? <p>
+              <strong>{nextQuestion[language === 'zh' ? 3 : 2]}</strong>{' '}
+              <a href={'#' + nextQuestion[0]} onClick={e => jumpToField(e, nextQuestion[0])}>
+                {language === 'zh' ? '填写' : 'Edit'} {labelFor(nextQuestion[0])}
+              </a>
+            </p> : <p><Check size={16} aria-hidden="true" className="inline" /> {language === 'zh'
+              ? '旅行信息已填齐，请核对后开始规划。' : 'Trip details filled in. Review them before planning.'}</p>}
+            {extractInfo?.warnings.map((w, i) => <p key={i} className="plan-warning">{w}</p>)}
+          </div>}
+        </fieldset>
+
+        <fieldset className="st-card">
+          <legend><MapPinned aria-hidden="true" />Trip details</legend>
+          <div className="plan-fields">
+            <Field id="origin" label="From" error={fieldError('origin')}>
+              <div className="plan-with-icon">
+                <CircleDot size={17} aria-hidden="true" />
+                <input {...describe('origin', fieldError('origin'))} className={input} autoComplete="off"
+                  placeholder="Departure city" value={form.origin} onChange={e => update('origin', e.target.value)} />
+              </div>
+            </Field>
+            <Field id="destination" label="To" error={fieldError('destination')}>
+              <div className="plan-with-icon">
+                <MapPin size={18} aria-hidden="true" />
+                <input {...describe('destination', fieldError('destination'))} className={input} autoComplete="off"
+                  placeholder="Destination city" value={form.destination} onChange={e => update('destination', e.target.value)} />
+              </div>
+            </Field>
+            <Field id="start_date" label="Start date" error={fieldError('start_date')}>
+              <input {...describe('start_date', fieldError('start_date'))} type="date" className={input}
+                value={form.startDate} onChange={e => update('startDate', e.target.value)} />
+            </Field>
+            <Field id="end_date" label="End date" hint="1–7 days, including both dates." error={fieldError('end_date')}>
+              <input {...describe('end_date', fieldError('end_date'), true)} type="date" className={input}
+                min={form.startDate || undefined} value={form.endDate} onChange={e => update('endDate', e.target.value)} />
+            </Field>
+            <Field id="timezone" label="Destination time zone" error={fieldError('timezone')}>
+              <div className="plan-with-icon">
+                <Earth size={17} aria-hidden="true" />
+                <input {...describe('timezone', fieldError('timezone'))} className={input} list="tz-options" placeholder="e.g. Asia/Tokyo"
+                  autoComplete="off" spellCheck={false} value={form.timezone} onChange={e => update('timezone', e.target.value)} />
+              </div>
+              <datalist id="tz-options">{TIME_ZONES.map(tz => <option key={tz} value={tz} />)}</datalist>
+            </Field>
+            <div className="plan-money">
+              <Field id="budget_amount" label="Budget" error={fieldError('budget_amount')}>
+                <input {...describe('budget_amount', fieldError('budget_amount'))} inputMode="decimal" className={input}
+                  placeholder="Amount" autoComplete="off" value={form.budgetAmount} onChange={e => update('budgetAmount', e.target.value)} />
+              </Field>
+              <Field id="currency" label="Currency" error={fieldError('currency')}>
+                <select {...describe('currency', fieldError('currency'))} className={input} value={form.currency}
+                  onChange={e => update('currency', e.target.value as TripForm['currency'])}>
+                  <option value="">Choose</option>
+                  {(sysMode?.supported_currencies ?? CURRENCIES).map(c => <option key={c} value={c}>{c}</option>)}
+                </select>
+              </Field>
+            </div>
+            <div className="col-span-full">
+              <Field id="preferences" label="Preferences (optional)" hint="Separate preferences with commas. Enter “no activities” to leave free time open.">
+                <input {...describe('preferences', undefined, true)} className={input} autoComplete="off"
+                  placeholder="Museums, street food" value={form.preferences} onChange={e => update('preferences', e.target.value)} />
+              </Field>
+            </div>
+          </div>
+        </fieldset>
+
+        <fieldset className="st-card">
+          <legend><CalendarPlus aria-hidden="true" />Fixed events <small>Optional</small></legend>
+          <div className="grid gap-4">
+            <p className="plan-hint">Keep meetings and reservations at their original times.
+              Enter times in {form.timezone.trim() || 'the destination time zone'}.</p>
+            {form.events.map((row, i) => {
+              const id = (f: string) => `event-${row.key}-${f}`
+              return <div key={row.key} className="plan-fields plan-event">
+                <div className="flex items-center justify-between col-span-full">
+                  <h2 className="flex items-center gap-2 font-bold">
+                    <LockKeyhole size={15} aria-hidden="true" />Fixed event {i + 1}
+                  </h2>
+                  <button type="button" className="plan-remove" aria-label={`Remove fixed event ${i + 1}`}
+                    onClick={() => { setForm(f => ({ ...f, events: f.events.filter(e => e.key !== row.key) })); setConfirmed(null) }}>
+                    <Trash2 size={15} aria-hidden="true" /> Remove
+                  </button>
+                </div>
+                <Field id={id('title')} label="Title" error={eventError(row, 'title')}>
+                  <input {...describe(id('title'), eventError(row, 'title'))} className={input}
+                    value={row.title} onChange={e => updateEvent(row.key, { title: e.target.value })} />
+                </Field>
+                <Field id={id('location')} label="Location (optional)">
+                  <input id={id('location')} className={input}
+                    value={row.location} onChange={e => updateEvent(row.key, { location: e.target.value })} />
+                </Field>
+                <Field id={id('date')} label="Date" error={eventError(row, 'date')}>
+                  <input {...describe(id('date'), eventError(row, 'date'))} type="date" className={input}
+                    min={form.startDate || undefined} max={form.endDate || undefined}
+                    value={row.date} onChange={e => updateEvent(row.key, { date: e.target.value })} />
+                </Field>
+                <div className="grid grid-cols-2 gap-2">
+                  <Field id={id('start')} label="Starts" error={eventError(row, 'start')}>
+                    <input {...describe(id('start'), eventError(row, 'start'))} type="time" className={input}
+                      value={row.start} onChange={e => updateEvent(row.key, { start: e.target.value })} />
+                  </Field>
+                  <Field id={id('end')} label="Ends" error={eventError(row, 'end')}>
+                    <input {...describe(id('end'), eventError(row, 'end'))} type="time" className={input}
+                      value={row.end} onChange={e => updateEvent(row.key, { end: e.target.value })} />
+                  </Field>
+                </div>
+              </div>
+            })}
+            <button type="button" className={`${secondary} justify-self-start`}
+              onClick={() => { setForm(f => ({ ...f, events: [...f.events, newEventRow({ date: f.startDate })] })); setConfirmed(null) }}>
+              <Plus size={17} aria-hidden="true" /> Add fixed event
+            </button>
           </div>
         </fieldset>
       </div>
 
-      {/* 4. 右侧：授权与确认 */}
-      <aside className="grid content-start gap-4">
-        <fieldset className="st-card p-6">
-          <legend className="float-left mb-4 w-full text-lg font-bold text-[#112426]">Data and permissions</legend>
-          <div className="clear-left grid gap-4">
-          <div className="flex gap-3">
-            <input {...describe('demo_ack', fieldError('demo_ack'), true)} type="checkbox" className="mt-1 size-5 shrink-0"
-              checked={form.demoAck} onChange={e => update('demoAck', e.target.checked)} />
-            <div className="grid gap-1">
-              <label htmlFor="demo_ack" className="font-semibold">
-                {isLive ? 'Acknowledge live quotes (no booking)' : 'Use demo data (MOCK)'}
-              </label>
-              <small id="demo_ack-hint" className="text-[#4e615b]">
-                {isLive
-                  ? 'Flights, hotels and exchange rates are fetched from live providers. No real booking or payment is made.'
-                  : 'Prices, flights, hotels and routes come from a fixed demo data set. No real booking or payment is made.'}
-              </small>
-              {fieldError('demo_ack') && <small id="demo_ack-error" className="font-medium text-[#8f2632]">{fieldError('demo_ack')}</small>}
-            </div>
+      <aside className="plan-review" aria-label="Review and confirm">
+        <div className="st-card">
+          <TripOverview form={form} />
+          <div className="plan-approval">
+            <fieldset>
+              <legend>Data and permissions</legend>
+              <div className="plan-option">
+                <input {...describe('demo_ack', fieldError('demo_ack'), true)} type="checkbox"
+                  checked={form.demoAck} onChange={e => update('demoAck', e.target.checked)} />
+                <div>
+                  <label htmlFor="demo_ack">{isLive ? 'Use live quotes' : isDemo ? 'Use demo data (MOCK)' : 'Use travel quotes'}</label>
+                  <small id="demo_ack-hint">
+                    {isLive
+                      ? 'Get flight, hotel and exchange rate quotes from live providers. Prices may change.'
+                      : isDemo ? 'Use sample flights, hotels, prices and routes from a fixed dataset.'
+                      : 'The provider mode is unconfirmed. Quotes may use live providers or demo data.'}
+                  </small>
+                  {fieldError('demo_ack') && <small id="demo_ack-error" className="plan-error">{fieldError('demo_ack')}</small>}
+                </div>
+              </div>
+              <div className="plan-option">
+                <input id="model_consent" aria-describedby="model_consent-hint" type="checkbox"
+                  checked={form.modelConsent} onChange={e => update('modelConsent', e.target.checked)} />
+                <div>
+                  <label htmlFor="model_consent">Allow AI assistance (optional)</label>
+                  <small id="model_consent-hint">
+                    Let DeepSeek read your trip description, compare options and suggest activities. Keep private details out.
+                    Leave unchecked to use local rules.
+                  </small>
+                </div>
+              </div>
+              {needsAiHint && <p className="plan-warning">
+                Enable AI assistance for photo spots and subway directions. Walks are available without AI.
+              </p>}
+            </fieldset>
+            {USE_MOCK && <Field id="mock_case" label="Demo scenario (MOCK)">
+              <select id="mock_case" className={input} value={mockCase} disabled={running}
+                onChange={e => setMockCase(e.target.value as MockCase)}>
+                {MOCK_CASES.map(c => <option key={c.id} value={c.id}>{c.label}</option>)}
+              </select>
+            </Field>}
+
+            <button type="submit" className="plan-btn plan-btn-primary" disabled={busy !== null || running}>
+              {busy === 'confirm' || running
+                ? <><LoaderCircle className="animate-spin" aria-hidden="true" size={18} />{running ? 'Planning…' : 'Confirming…'}</>
+                : <>Confirm and plan <ArrowRight size={18} aria-hidden="true" /></>}
+            </button>
+            <small className="text-center">Nothing is booked or charged.</small>
+
+            {back && <Link to={back} className={secondary}>
+              {saved ? 'Keep draft and go back' : 'Back to original plan'}
+            </Link>}
+            {confirmed && <p role="status" className="plan-hint">
+              Inputs confirmed (version {confirmed.version_num}).
+            </p>}
           </div>
-          <div className="flex gap-3">
-            <input id="model_consent" aria-describedby="model_consent-hint" type="checkbox" className="mt-1 size-5 shrink-0"
-              checked={form.modelConsent} onChange={e => update('modelConsent', e.target.checked)} />
-            <div className="grid gap-1">
-              <label htmlFor="model_consent" className="font-semibold">Allow AI model assistance (optional)</label>
-              <small id="model_consent-hint" className="text-[#4e615b]">Allow DeepSeek to read your trip description and help select options, suggest activities and explain routes. Avoid entering private details. Otherwise local rules are used.</small>
-            </div>
-          </div>
-          {needsAiHint && (
-            <p className="rounded-lg border border-[#e3c878] bg-[#fff9e6] p-2.5 text-xs font-medium text-[#5c4300]">
-              Tip: Tick <strong>Allow AI model assistance</strong> above for photo spots, personalized activities and subway directions. Local walks are available without AI.
-            </p>
-          )}
-          </div>
-        </fieldset>
-
-                {USE_MOCK && <div className="grid gap-1">
-          <label htmlFor="mock_case" className="font-semibold">Demo scenario (MOCK)</label>
-          <select id="mock_case" className={input} value={mockCase} disabled={running}
-            onChange={e => setMockCase(e.target.value as MockCase)}>
-            {MOCK_CASES.map(c => <option key={c.id} value={c.id}>{c.label}</option>)}
-          </select>
-        </div>}
-
-        <button type="submit" className={primary} disabled={busy !== null || running}>
-          {busy === 'confirm' ? 'Confirming…' : 'Confirm and plan'}
-        </button>
-
-        {back && <Link to={back} className={`${secondary} text-center`}>
-          {saved ? 'Keep draft and go back' : 'Back to original plan'}
-        </Link>}
-
-        {confirmed && <p role="status" className="text-sm text-[#4e615b]">
-          Inputs confirmed (version {confirmed.version_num}).
-        </p>}
-
-        <div ref={progressRef} className="scroll-mt-4">
-          {run && <RunProgressBar run={run} onStop={stopPlanning} stopping={stopping} />}
         </div>
 
+        <div ref={progressRef} className="scroll-mt-24">
+          {run && <RunProgressBar run={run} onStop={stopPlanning} stopping={stopping} />}
+        </div>
         {confirmed && run && !running && !run.version_id && <button type="button" className={secondary}
           onClick={() => startPlanning(confirmed.trip_id, confirmed.input_version_id)}>
           Try again
         </button>}
+
+        {saved !== null && <p role="status" className="plan-saved">
+          {saved ? <><Save size={16} aria-hidden="true" />Draft saved on this device for 24 hours or until sign-out. Review permissions each time.</>
+            : <><CircleAlert size={16} aria-hidden="true" />Local storage is unavailable. Changes may be lost if you leave.</>}
+        </p>}
       </aside>
     </form>
   </section>

@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react'
-import { Link, Route, Routes, useNavigate } from 'react-router-dom'
+import Brand from './components/Brand'
+import { LogOut, Map, Plane, PlusCircle } from 'lucide-react'
+import { Link, NavLink, Route, Routes, useNavigate } from 'react-router-dom'
 import { api, ApiError, type Account } from './api/client'
 import { clearDrafts } from './lib/tripDrafts'
 import AccountPage from './pages/AccountPage'
@@ -65,24 +67,36 @@ export default function App() {
     finally { setBusy(false) }
   }
 
-  if (account === undefined) return <main className="account-shell" aria-live="polite">
-    {error || 'Opening SmartTrip…'}
-    {error && <button className="account-switch" onClick={() => window.location.reload()}>Retry</button>}
+  if (account === undefined) return <main className="opening" aria-live="polite">
+    <Brand />
+    {error ? <>
+      <p role="alert">{error}</p>
+      <button className="primary-action" onClick={() => window.location.reload()}>Retry</button>
+    </> : <p role="status">Opening SmartTrip…</p>}
   </main>
   if (account === null) return <AccountPage onSuccess={updateAccount} />
 
   return <div key={account.id}>
+    <a href="#content" className="skip primary-action">Skip to content</a>
     <header className="trip-header">
-      <Link to="/" className="trip-brand">
-        <span aria-hidden="true" className="inline-flex size-7 items-center justify-center rounded-lg bg-[#086053] text-sm text-white">✈</span>
-        <span>SmartTrip</span>
-      </Link>
-      <nav aria-label="Primary"><Link to="/">Trips</Link><Link to="/trips/new">New trip</Link>{!USE_MOCK && <Link to="/flights">航班对话</Link>}</nav>
-      <span className="signed-in-name">{account.username}</span>
-      <button className="account-switch text-sm font-semibold" disabled={busy} onClick={logout}>Sign out</button>
+      <div className="nav-shell">
+        <Link to="/" aria-label="SmartTrip home"><Brand /></Link>
+        <nav aria-label="Primary">
+          <NavLink to="/" end><Map size={17} aria-hidden="true" />My trips</NavLink>
+          <NavLink to="/trips/new"><PlusCircle size={17} aria-hidden="true" />New trip</NavLink>
+          {!USE_MOCK && <NavLink to="/flights"><Plane size={17} aria-hidden="true" />Flight chat</NavLink>}
+        </nav>
+        <div className="profile">
+          <span className="avatar" aria-hidden="true">{Array.from(account.username)[0]?.toUpperCase()}</span>
+          <span className="username" title={account.username}>{account.username}</span>
+          <button className="sign-out" disabled={busy} onClick={logout} title="Sign out">
+            <LogOut size={17} aria-hidden="true" /><span>Sign out</span>
+          </button>
+        </div>
+      </div>
     </header>
     {error && <p className="account-error mx-[5vw] mt-3" role="alert">{error}</p>}
-    <main className="trip-content">
+    <main className="trip-content" id="content" tabIndex={-1}>
       <Routes>
         <Route path="/" element={<TripsListPage />} />
         <Route path="/trips/new" element={<TripInputPage accountId={account.id} />} />

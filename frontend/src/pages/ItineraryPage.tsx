@@ -1,8 +1,12 @@
+import { ArrowLeft, CalendarDays, FileSearch, RotateCw, SlidersHorizontal, Sparkles } from 'lucide-react'
+import { formatDay } from '../lib/format'
+import './results.css'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom'
 import { getVersion, listVersions, MOCK_CASES, replanRun, stopRun, waitForRun } from '../api/runs'
 import type { MockCase } from '../api/runs'
-import { USE_MOCK } from '../api/trips'
+import { api } from '../api/client'
+import { getVersionInput, USE_MOCK } from '../api/trips'
 import type { Run, Version, VersionList } from '../types/smarttrip'
 import ValidationBanner from '../components/ValidationBanner'
 import BudgetSummary from '../components/BudgetSummary'
@@ -22,7 +26,6 @@ const MOCK_VERSION_IDS: Record<MockCase, string> = {
   missing_fx: '00000000-0000-4000-8000-000000000042',
 }
 
-const caseButton = 'rounded-lg border border-[#086053] px-3 py-1.5 font-semibold text-[#07564c] aria-pressed:bg-[#086053] aria-pressed:text-white'
 const QUICK_PREFS = ['direct flight', 'morning flight', 'shorter commute', 'lower hotel tier', '2 photo spots', 'subway from hotel']
 
 function sourceChipLabel(src: Version['evidence'][number]): string {
@@ -40,7 +43,35 @@ export default function ItineraryPage({ accountId }: { accountId: string }) {
   const versionParam = searchParams.get('version')
   const savedParam = searchParams.get('saved')
   const [mockCase, setMockCase] = useState<MockCase>('baseline')
+  const [tripTitle, setTripTitle] = useState('')
+  useEffect(() => {
+    if (!id || USE_MOCK) return
+    const controller = new AbortController()
+    setTripTitle('')
+    api<{ title: string }>('/api/v1/trips/' + encodeURIComponent(id), { signal: controller.signal })
+      .then(trip => { if (!controller.signal.aborted) setTripTitle(trip.title) })
+      .catch(() => { /* A name is optional. Keep the itinerary accessible if it cannot be fetched. */ })
+    return () => controller.abort()
+  }, [id])
+  const versionId = versionParam ?? (USE_MOCK ? MOCK_VERSION_IDS[mockCase] : null)
   const [version, setVersion] = useState<Version | null>(null)
+  // Some versions contain only timed items. Use that version's confirmed dates
+  // for empty days, without mixing in edits from a later planning form.
+  const [range, setRange] = useState<Pick<Version, 'version_id' | 'start_date' | 'end_date'> | null>(null)
+  const startDate = version?.start_date ?? (range?.version_id === versionId ? range?.start_date : undefined)
+  const endDate = version?.end_date ?? (range?.version_id === versionId ? range?.end_date : undefined)
+  useEffect(() => {
+    if (!id || !versionId || version?.version_id !== versionId || USE_MOCK
+      || version.validation.ai_assisted !== undefined || (startDate && endDate)) return
+    const controller = new AbortController()
+    getVersionInput(id, versionId, controller.signal)
+      .then(({ start_date, end_date }) => {
+        if (!controller.signal.aborted) setRange({ version_id: versionId, start_date, end_date })
+      })
+      .catch(() => { /* Older plans can still display the dates of their timed items. */ })
+    return () => controller.abort()
+  }, [id, versionId, version?.version_id, version?.validation.ai_assisted, startDate, endDate])
+
   const [error, setError] = useState('')
   const [openSource, setOpenSource] = useState<string | null>(null)
   const [list, setList] = useState<VersionList | null>(null)
@@ -51,7 +82,6 @@ export default function ItineraryPage({ accountId }: { accountId: string }) {
   const [stopping, setStopping] = useState(false)
   const pollRef = useRef<AbortController | null>(null)
   const promptedConflictRef = useRef<string | null>(null)
-  const versionId = versionParam ?? (USE_MOCK ? MOCK_VERSION_IDS[mockCase] : null)
   const storageKey = draftKey(accountId, id ?? '', versionId ?? '')
   useEffect(() => { setReplanInput(loadPreferences(storageKey)) }, [storageKey])
   function updatePreferences(text: string) {
@@ -178,11 +208,11 @@ export default function ItineraryPage({ accountId }: { accountId: string }) {
 
   usePageTitle(version ? `Version ${version.version_num} · ${version.state}` : noVersions ? 'No itinerary yet' : error ? 'Itinerary' : null)
 
-  return <section className="mx-auto grid max-w-6xl gap-4">
+  return <section className="trip-results">
     {USE_MOCK && <div className="flex flex-wrap items-center gap-2">
       <span className="rounded bg-[#fff1c2] px-2 py-0.5 text-sm font-bold text-[#5c4300]">MOCK</span>
       {MOCK_CASES.map(c =>
-        <button key={c.id} type="button" className={caseButton}
+        <button key={c.id} type="button" className="preference-chip"
           aria-pressed={activeCase === c.id}
           onClick={() => { setMockCase(c.id); setSearchParams({}) }}>
           {c.label}
@@ -191,102 +221,112 @@ export default function ItineraryPage({ accountId }: { accountId: string }) {
     </div>}
 
     {error && <p role="alert">{error}</p>}
-    {noVersions && <section className="rounded-xl border border-[#cddad5] bg-white p-5">
+    {noVersions && <section className="st-card result-panel">
       <h1>No itinerary yet</h1>
       <p className="mt-2">This trip has not been planned yet.</p>
       <Link to="/trips/new" className="mt-3 inline-block font-semibold">Plan a trip</Link>
     </section>}
-    {!version && !error && !noVersions && <p>Loading itinerary…</p>}
+    {!version && !error && !noVersions && <p role="status">Loading itinerary…</p>}
 
     {version && <>
-      {version.base_version_id
-        ? <Link className="font-semibold" to={`/trips/${version.trip_id}?version=${encodeURIComponent(version.base_version_id)}`}>← Back to previous plan</Link>
-        : location.state?.previousPlan && <Link className="font-semibold" to={location.state.previousPlan}>← Back to original plan</Link>}
-      <div className="flex flex-wrap items-center gap-2.5">
-        <h1>Version {version.version_num} · {version.state}</h1>
-        <span className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${
-          version.state === 'Accepted'
-            ? 'bg-[#d6f5e6] text-[#07564c]'
-            : version.state === 'Rejected'
-              ? 'bg-[#fde7e9] text-[#8f2632]'
-              : 'bg-[#e3ece9] text-[#162a2c]'
-        }`}>
-          {version.state}
-        </span>
-      </div>
+      <Link className="result-back" to={version.base_version_id
+        ? `/trips/${version.trip_id}?version=${encodeURIComponent(version.base_version_id)}`
+        : location.state?.previousPlan || '/'}>
+        <ArrowLeft size={16} aria-hidden="true" />
+        {version.base_version_id ? 'Back to previous plan' : location.state?.previousPlan ? 'Back to original plan' : 'My trips'}
+      </Link>
+      <header className="result-heading">
+        <div>
+          <div className="flex flex-wrap items-center gap-3">
+            <h1>{tripTitle || 'Trip itinerary'}</h1>
+            <span className={`result-tag ${version.state === 'Rejected' ? 'is-negative' : version.state === 'Candidate' ? 'is-locked' : ''}`}>
+              Version {version.version_num} · {version.state}
+            </span>
+          </div>
+          {startDate && endDate && <p className="mt-2 flex items-center gap-2 text-sm font-semibold text-[var(--muted)]">
+            <CalendarDays size={16} aria-hidden="true" className="shrink-0" />
+            {formatDay(startDate)}{startDate !== endDate && ` – ${formatDay(endDate)}`}
+          </p>}
+        </div>
+        <ValidationBanner
+          status={version.validation.status}
+          reasons={version.validation.reasons}
+          onAskAgent={() => openProactiveAgent({
+            tripId: version.trip_id,
+            versionId: version.version_id,
+            mode: 'resolve_conflict',
+          })}
+        />
+      </header>
 
-      {version.validation.ai_assisted !== undefined && <p>Live flight quotes from Google Flights via SerpApi · {version.validation.ai_assisted ? 'Selected with DeepSeek' : 'Lowest combined fare'}</p>}
-      {(version.validation.day_ideas?.length ?? 0) > 0 && <section className="rounded-xl border border-[#cddad5] bg-white p-5">
-        <h2 className="font-bold">Suggested activities · DeepSeek</h2>
-        <ul>{version.validation.day_ideas?.map(idea => <li key={idea.day}>{idea.day} · {idea.activity}</li>)}</ul>
+      {version.validation.ai_assisted !== undefined && <p className="text-sm text-[var(--muted)]">
+        Live flight quotes from Google Flights via SerpApi · {version.validation.ai_assisted ? 'Selected with DeepSeek' : 'Lowest combined fare'}
+      </p>}
+      {(version.validation.day_ideas?.length ?? 0) > 0 && <section className="st-card result-panel">
+        <h2><Sparkles size={20} aria-hidden="true" /> Suggested activities · DeepSeek</h2>
+        <ul className="mt-3 grid gap-2">{version.validation.day_ideas?.map(idea => <li key={idea.day}>{idea.day} · {idea.activity}</li>)}</ul>
       </section>}
-      <ValidationBanner
-        status={version.validation.status}
-        reasons={version.validation.reasons}
-        onAskAgent={() => openProactiveAgent({
-          tripId: version.trip_id,
-          versionId: version.version_id,
-          mode: 'resolve_conflict',
-        })}
-      />
-      <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,2fr)_minmax(19rem,1fr)]">
+      <div className="itinerary-layout">
         <Timeline
           items={version.items}
-          startDate={version.start_date}
-          endDate={version.end_date}
+          startDate={startDate}
+          endDate={endDate}
           ruleResults={version.validation.schedule?.rule_results ?? []}
           evidence={version.evidence}
           onOpenEvidence={setOpenSource}
         />
-        <BudgetSummary budget={version.validation.budget} />
-      </div>
-      <VersionActions onReplanned={rememberReplan} version={version} currentAcceptedId={list?.current_accepted_version_id ?? null}
-        compareTo={compareTarget && {
-          to: `/trips/${version.trip_id}/compare?candidate=${compareTarget.version_id}`,
-          label: compareTarget.version_id === version.version_id
-            ? 'Compare with your accepted plan'
-            : `Compare with newer candidate (version ${compareTarget.version_num})`,
-        }}
-        simulateTo={version.state === 'Accepted' && version.validation.ai_assisted === undefined ? `/trips/${version.trip_id}/simulate?version=${version.version_id}` : undefined}
-        onChanged={updated => {
-          setVersion(updated)
-          listVersions(id ?? '').then(setList).catch(() => {})
-        }} />
+        <div className="itinerary-side grid min-w-0 gap-5">
+          <BudgetSummary budget={version.validation.budget} />
+          <VersionActions onReplanned={rememberReplan} version={version} currentAcceptedId={list?.current_accepted_version_id ?? null}
+            compareTo={compareTarget && {
+              to: `/trips/${version.trip_id}/compare?candidate=${compareTarget.version_id}`,
+              label: compareTarget.version_id === version.version_id
+                ? 'Compare with your accepted plan'
+                : `Compare with newer candidate (version ${compareTarget.version_num})`,
+            }}
+            simulateTo={version.state === 'Accepted' && version.validation.ai_assisted === undefined ? `/trips/${version.trip_id}/simulate?version=${version.version_id}` : undefined}
+            onChanged={updated => {
+              setVersion(updated)
+              listVersions(id ?? '').then(setList).catch(() => {})
+            }} />
+        </div>
 
-      {version.validation.ai_assisted === undefined && <section aria-labelledby="replan-heading" className="st-card grid gap-3 p-6">
-        <h2 id="replan-heading" className="text-lg font-bold text-[#112426]">Adjust preferences &amp; replan</h2>
-        <p className="text-sm text-[#4a5e5a]">
-          Generate a new candidate version based on version {version.version_num} without changing your accepted plan.
-        </p>
-        <div className="flex flex-wrap gap-2">
-          {QUICK_PREFS.map(pref => {
-            const active = replanInput.toLowerCase().includes(pref.toLowerCase())
-            return <button key={pref} type="button" aria-pressed={active} disabled={replanning}
-              onClick={() => toggleQuickPref(pref)}
-              className={`rounded-full border px-3 py-1 text-xs font-semibold transition-colors ${active ? 'border-[#086053] bg-[#086053] text-white' : 'border-[#8ca09a] bg-white text-[#07564c] hover:bg-[#eef6f3]'}`}>
-              {pref}
+        {version.validation.ai_assisted === undefined && <section aria-labelledby="replan-heading" className="st-card result-panel grid gap-3">
+          <h2 id="replan-heading"><SlidersHorizontal size={19} aria-hidden="true" /> Adjust preferences &amp; replan</h2>
+          <p className="text-sm text-[var(--muted)]">
+            Create an alternative to version {version.version_num}. Your accepted plan stays unchanged.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            {QUICK_PREFS.map(pref => {
+              const active = replanInput.toLowerCase().includes(pref.toLowerCase())
+              return <button key={pref} type="button" aria-pressed={active} disabled={replanning}
+                onClick={() => toggleQuickPref(pref)}
+                className="preference-chip">
+                {pref}
+              </button>
+            })}
+          </div>
+          <div className="flex flex-wrap gap-3">
+            <label htmlFor="replan-prefs" className="sr-only">Preferences for replanning</label>
+            <input id="replan-prefs" type="text" value={replanInput} disabled={replanning}
+              onChange={e => updatePreferences(e.target.value)}
+              placeholder="e.g. direct flight, 2 photo spots, subway from hotel"
+              className="preference-input" />
+            <button type="button" onClick={startReplan} disabled={replanning}
+              className="result-action primary">
+              <RotateCw size={16} aria-hidden="true" />
+              {replanning ? 'Replanning…' : 'Replan'}
             </button>
-          })}
-        </div>
-        <div className="flex flex-wrap gap-3">
-          <label htmlFor="replan-prefs" className="sr-only">Preferences for replanning</label>
-          <input id="replan-prefs" type="text" value={replanInput} disabled={replanning}
-            onChange={e => updatePreferences(e.target.value)}
-            placeholder="e.g. direct flight, 2 photo spots, subway from hotel"
-            className="min-w-[16rem] flex-1 rounded-lg border border-[#8ca09a] bg-white px-3 py-2 text-sm" />
-          <button type="button" onClick={startReplan} disabled={replanning}
-            className="rounded-xl bg-[#086053] px-4 py-2 text-sm font-bold text-white shadow-xs hover:bg-[#0a7464] disabled:opacity-60">
-            {replanning ? 'Replanning…' : 'Replan'}
-          </button>
-        </div>
-        {replanError && <p role="alert" className="font-medium text-[#8f2632]">{replanError}</p>}
-        {replanRunState && <RunProgressBar run={replanRunState} onStop={stopReplan} stopping={stopping} />}
-      </section>}
+          </div>
+          {replanError && <p role="alert" className="font-medium text-[#8f2632]">{replanError}</p>}
+          {replanRunState && <RunProgressBar run={replanRunState} onStop={stopReplan} stopping={stopping} />}
+        </section>}
+      </div>
 
       <ExportLinks version={version} />
 
-      {version.validation.assumptions.length > 0 && <div className="st-card p-5 text-sm text-[#3d5451]">
-        <p className="font-bold text-[#112426]">Assumptions &amp; notes</p>
+      {version.validation.assumptions.length > 0 && <div className="st-card result-panel text-sm text-[var(--muted)]">
+        <h2>Assumptions &amp; notes</h2>
         <ul className="mt-2 list-disc space-y-1 pl-5">
           {version.validation.assumptions.map((a, i) => (
             <li key={i} className={a.toLowerCase().startsWith('preference not met') ? 'font-medium text-[#7c4d00]' : ''}>
@@ -296,12 +336,12 @@ export default function ItineraryPage({ accountId }: { accountId: string }) {
         </ul>
       </div>}
 
-      {version.evidence.length > 0 && <section className="st-card p-6">
-        <h2 className="text-lg font-bold text-[#112426]">Sources</h2>
+      {version.evidence.length > 0 && <section className="st-card result-panel">
+        <h2><FileSearch size={19} aria-hidden="true" /> Sources</h2>
         <ul className="mt-3 flex flex-wrap gap-2">
           {version.evidence.map(src => <li key={src.source_id} className="max-w-full">
             <button type="button" onClick={() => setOpenSource(src.source_id)} title={src.source_id}
-              className={`max-w-[18rem] truncate rounded-lg border px-2.5 py-1 text-xs font-semibold transition-colors ${src.mode === 'LIVE' ? 'border-[#086053] bg-[#eef8f3] text-[#07564c] hover:bg-[#dff2ea]' : 'border-[#8ca09a] bg-white text-[#2e4442] hover:bg-[#f2f6f5]'}`}>
+              className="result-source">
               {sourceChipLabel(src)}
             </button>
           </li>)}

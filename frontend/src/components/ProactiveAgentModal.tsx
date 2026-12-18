@@ -1,5 +1,9 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { FormEvent, KeyboardEvent } from 'react'
+import {
+  ArrowRight, BedDouble, CalendarDays, CalendarMinus, Camera, Check, CircleCheck, Info,
+  LoaderCircle, LockKeyhole, PencilLine, Plane, Send, Wallet, X, type LucideIcon,
+} from 'lucide-react'
 import { matchPath, useLocation, useNavigate } from 'react-router-dom'
 import {
   acceptAgentSession,
@@ -16,14 +20,41 @@ import {
 } from '../lib/agentBridge'
 import type { OpenAgentDetail } from '../lib/agentBridge'
 import { formatAmount } from '../lib/format'
-import type { AgentMessage, AgentOption, AgentSessionState } from '../types/smarttrip'
+import type { AgentMessage, AgentOption, AgentSessionState, BudgetBreakdown } from '../types/smarttrip'
+import '../chat.css'
 
-const STAGE_BADGE: Record<AgentSessionState['stage'], { label: string; cls: string }> = {
-  collecting: { label: 'Missing info', cls: 'bg-[#5c4300] text-[#ffe9a8]' },
-  ready_to_plan: { label: 'Info complete', cls: 'bg-[#124e45] text-[#c4f7e5]' },
-  conflict: { label: 'Conflict detected', cls: 'bg-[#5c1c26] text-[#ffd4da]' },
-  review: { label: 'Ready to review', cls: 'bg-[#124e45] text-[#c4f7e5]' },
-  accepted: { label: 'Saved · Accepted', cls: 'bg-[#0c6b58] text-white' },
+const STAGE_LABELS: Record<AgentSessionState['stage'], [string, string]> = {
+  collecting: ['待补充信息', 'Missing info'],
+  ready_to_plan: ['信息已齐全', 'Info complete'],
+  conflict: ['发现冲突', 'Conflict detected'],
+  review: ['待确认', 'Ready to review'],
+  accepted: ['已接受并保存', 'Saved · Accepted'],
+}
+
+const OPTION_ICONS: Record<string, LucideIcon> = {
+  lower_hotel_tier: BedDouble, accept_more_stops: Plane, adjust_dates: CalendarDays,
+  shorten_trip: CalendarMinus, shift_start_earlier: CalendarDays, increase_budget: Wallet,
+  run_plan: ArrowRight, accept_plan: Check, add_photo_spots: Camera, custom: PencilLine,
+}
+
+function BudgetPanel({ costs, en }: { costs: BudgetBreakdown; en: boolean }) {
+  const amount = (value: string) => formatAmount(value, costs.currency)
+  return (
+    <div className="agent-budget">
+      <header>
+        <strong>{en ? 'Budget vs estimate' : '预算与预估费用'}</strong>
+        <span>{en ? 'Over by' : '超出'} {amount(costs.over_by)}</span>
+      </header>
+      <dl>
+        <dt>{en ? 'Confirmed budget' : '已确认预算'}</dt><dd>{amount(costs.confirmed_budget)}</dd>
+        <dt>{en ? 'Estimated total' : '预估总额'}</dt><dd><strong>{amount(costs.grand_total)}</strong></dd>
+        <dt>{en ? 'Flights' : '航班'}</dt><dd>{amount(costs.flight_cost)}</dd>
+        <dt>{en ? 'Meals & contingency' : '餐饮与备用金'}</dt><dd>{amount(costs.meals_and_contingency)}</dd>
+        <dt>{en ? `Left for ${costs.nights} night(s)` : `${costs.nights} 晚可用住宿费`}</dt>
+        <dd>{amount(costs.remaining_for_lodging)}</dd>
+      </dl>
+    </div>
+  )
 }
 
 function renderFormattedText(text: string) {
@@ -33,7 +64,7 @@ function renderFormattedText(text: string) {
       <p key={lineIdx} className={lineIdx > 0 ? 'mt-1.5' : ''}>
         {parts.map((part, pIdx) =>
           part.startsWith('**') && part.endsWith('**')
-            ? <strong key={pIdx} className="font-semibold text-[#0d2224]">{part.slice(2, -2)}</strong>
+            ? <strong key={pIdx} className="font-bold">{part.slice(2, -2)}</strong>
             : <span key={pIdx}>{part}</span>,
         )}
       </p>
@@ -56,6 +87,8 @@ export default function ProactiveAgentModal() {
 
   const navigate = useNavigate()
   const location = useLocation()
+  const dialogRef = useRef<HTMLDialogElement>(null)
+  const latestRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const endRef = useRef<HTMLDivElement>(null)
   const lastNavVersionRef = useRef<string | null>(null)
@@ -76,18 +109,19 @@ export default function ProactiveAgentModal() {
     return () => window.removeEventListener(OPEN_AGENT_EVENT, handleOpen)
   }, [])
 
-  useEffect(() => {
-    if (!open) return
-    function onKeyDown(e: globalThis.KeyboardEvent) {
-      if (e.key === 'Escape') handleDeferClose()
-    }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [open, session, mode])
+  // Native dialog handles tab containment, background inertness and return focus.
+  useLayoutEffect(() => {
+    const dialog = dialogRef.current
+    if (!open || !dialog) return
+    dialog.showModal()
+    return () => dialog.close()
+  }, [open])
 
   useEffect(() => {
-    endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' })
-  }, [session?.messages.length, busy, inlineMode])
+    if (!open) return
+    if (busy || error || inlineMode) endRef.current?.scrollIntoView({ block: 'end' })
+    else latestRef.current?.scrollIntoView({ block: 'start' })
+  }, [open, session?.messages.length, busy, inlineMode, error])
 
   function handleDeferClose() {
     setOpen(false)
@@ -136,7 +170,7 @@ export default function ProactiveAgentModal() {
       })
       setSession(created)
       lastNavVersionRef.current = created.last_version_id
-      requestAnimationFrame(() => inputRef.current?.focus())
+      requestAnimationFrame(() => inputRef.current?.focus({ preventScroll: true }))
     } catch (e) {
       setError(e instanceof ApiError ? e.message : '无法打开 SmartTrip Agent 弹窗。')
     } finally {
@@ -169,6 +203,7 @@ export default function ProactiveAgentModal() {
       syncDraftToFormIfNeeded(next)
       syncNavigation(next)
     } catch (err) {
+      setInputText(trimmed)
       setError(err instanceof ApiError ? err.message : '请求失败，请重试。')
     } finally {
       setBusy(false)
@@ -281,6 +316,7 @@ export default function ProactiveAgentModal() {
       syncDraftToFormIfNeeded(next)
       syncNavigation(next)
     } catch (err) {
+      setInlineMode('budget')
       setError(err instanceof ApiError ? err.message : '更新预算失败。')
     } finally {
       setBusy(false)
@@ -306,6 +342,7 @@ export default function ProactiveAgentModal() {
       syncDraftToFormIfNeeded(next)
       syncNavigation(next)
     } catch (err) {
+      setInlineMode('dates')
       setError(err instanceof ApiError ? err.message : '更新日期失败。')
     } finally {
       setBusy(false)
@@ -314,7 +351,7 @@ export default function ProactiveAgentModal() {
   }
 
   function handleTextareaKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
-    if (e.key === 'Enter' && !e.shiftKey) {
+    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault()
       void handleSendText()
     }
@@ -323,289 +360,159 @@ export default function ProactiveAgentModal() {
   // Strictly proactive: render NOTHING when closed (no permanent floating launcher button!)
   if (!open) return null
 
-  const stageInfo = session ? STAGE_BADGE[session.stage] : null
-  const deferLabel = mode === 'collect_missing'
-    ? (session?.language === 'en' ? 'Fill in later' : '稍后补充')
-    : (session?.language === 'en' ? 'Dismiss' : '稍后处理')
+  const en = session?.language === 'en'
+  const collecting = mode === 'collect_missing'
+  const deferLabel = collecting
+    ? (en ? 'Fill in later' : '稍后补充')
+    : (en ? 'Dismiss' : '稍后处理')
+  const submitLabel = en ? 'Apply & replan' : '确认并重规划'
+  const cancelLabel = en ? 'Cancel' : '取消'
+  const draft = session?.draft
+  const synced = isTripEditor && session?.missing_fields.length === 0
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
+    <dialog
+      ref={dialogRef} className="agent-dialog" lang={en ? 'en' : 'zh-CN'}
       aria-labelledby="proactive-agent-title"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-3 backdrop-blur-[2px] sm:p-6"
+      onCancel={e => { e.preventDefault(); handleDeferClose() }}
       onClick={e => { if (e.target === e.currentTarget) handleDeferClose() }}
     >
-      <div className="flex max-h-[88vh] w-full max-w-xl flex-col overflow-hidden rounded-2xl bg-[#f6f9f8] shadow-2xl">
-        {/* Header */}
-        <header className="flex items-center justify-between gap-3 bg-[#112426] px-5 py-4 text-white">
-          <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <span aria-hidden="true" className="text-lg">🤖</span>
-              <h2 id="proactive-agent-title" className="truncate text-base font-bold tracking-tight">
-                SmartTrip Agent
-              </h2>
-              {stageInfo && (
-                <span className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${stageInfo.cls}`}>
-                  {stageInfo.label}
+      <div className="agent-panel">
+        <header className="agent-header">
+          <div className="flex items-center gap-2.5">
+            <img src="/pin.svg" width="25" height="31" alt="" />
+            <h2 id="proactive-agent-title" className="text-lg font-extrabold tracking-tight">SmartTrip Agent</h2>
+            <button type="button" onClick={handleDeferClose} aria-label={en ? 'Close' : '关闭'} className="agent-close">
+              <X size={20} aria-hidden />
+            </button>
+          </div>
+          {session && draft && (
+            <div className="agent-context">
+              <span className="agent-tag" data-tone={session.stage}>{STAGE_LABELS[session.stage][en ? 1 : 0]}</span>
+              <span>{draft.origin || draft.destination
+                ? `${draft.origin || '?'} → ${draft.destination || '?'}`
+                : (en ? 'Route needed' : '待补充起终点')}</span>
+              {draft.start_date && draft.end_date && <span>{draft.start_date} – {draft.end_date}</span>}
+              {draft.budget_amount && draft.currency && <span>{draft.currency} {draft.budget_amount}</span>}
+              {draft.fixed_events.length > 0 && (
+                <span className="inline-flex items-center gap-1">
+                  <LockKeyhole size={13} aria-hidden />{draft.fixed_events.length} {en ? 'locked' : '项固定日程'}
                 </span>
               )}
             </div>
-            <p className="mt-0.5 text-xs text-[#a5c3be]">
-              {mode === 'collect_missing'
-                ? '检测到关键行程信息不完整，你可以直接在这里补充，或点击「稍后补充」在下方表单填写。'
-                : '检测到预算/时间冲突，你可以一键放宽条件并保留已确认的 LOCKED 固定日程。'}
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={handleDeferClose}
-            aria-label={deferLabel}
-            className="shrink-0 rounded-lg border border-white/25 px-3 py-1.5 text-xs font-semibold text-white hover:bg-white/15"
-          >
-            {deferLabel}
-          </button>
+          )}
         </header>
 
-        {/* Merged Context Strip */}
-        {session && (
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#d6e2df] bg-white px-4 py-2.5 text-xs text-[#314a48]">
-            <div className="flex flex-wrap items-center gap-1.5">
-              {session.draft.origin || session.draft.destination ? (
-                <span className="rounded-md bg-[#eef5f2] px-2 py-0.5 font-semibold text-[#07564c]">
-                  {session.draft.origin ?? '?'} → {session.draft.destination ?? '?'}
-                </span>
-              ) : (
-                <span className="text-[#566d6a]">待补充起终点</span>
-              )}
-              {session.draft.start_date && session.draft.end_date && (
-                <span className="rounded-md bg-[#f1f5f4] px-2 py-0.5 tabular-nums">
-                  {session.draft.start_date} – {session.draft.end_date}
-                </span>
-              )}
-              {session.draft.budget_amount && session.draft.currency && (
-                <span className="rounded-md bg-[#f1f5f4] px-2 py-0.5 font-medium tabular-nums">
-                  {session.draft.currency} {session.draft.budget_amount}
-                </span>
-              )}
-              {session.draft.fixed_events.length > 0 && (
-                <span className="rounded-md bg-[#086053] px-2 py-0.5 font-bold text-white">
-                  {session.draft.fixed_events.length} LOCKED
-                </span>
-              )}
-            </div>
-            {isTripEditor && session.missing_fields.length === 0 && (
-              <span className="font-semibold text-[#07564c]">✓ 已同步至下方表单</span>
-            )}
-          </div>
-        )}
-
-        {/* Messages */}
-        <div className="flex-1 space-y-3.5 overflow-y-auto px-4 py-4">
-          {session?.messages.map((msg: AgentMessage, idx: number) => {
-            const isUser = msg.role === 'user'
-            const isLast = idx === (session.messages.length - 1)
-            return (
-              <div key={idx} className={`flex flex-col ${isUser ? 'items-end' : 'items-start'}`}>
-                <div
-                  className={`max-w-[92%] rounded-2xl px-4 py-3 text-sm leading-relaxed shadow-xs ${
-                    isUser
-                      ? 'rounded-br-sm bg-[#086053] text-white'
-                      : msg.kind === 'budget_conflict' || msg.kind === 'schedule_conflict'
-                        ? 'rounded-bl-sm border border-[#e5c2c6] bg-white text-[#162a2c]'
-                        : 'rounded-bl-sm border border-[#d6e2df] bg-white text-[#162a2c]'
-                  }`}
-                >
-                  {!isUser && msg.validation_status && (
-                    <div className="mb-2 flex items-center gap-2">
-                      <span className={`rounded-md px-2 py-0.5 text-[11px] font-bold ${
-                        msg.validation_status === 'Valid against evidence'
-                          ? 'bg-[#dff5eb] text-[#07564c]'
-                          : msg.validation_status === 'Invalid'
-                            ? 'bg-[#fde7e9] text-[#8f2632]'
-                            : 'bg-[#fff3cc] text-[#5c4300]'
-                      }`}>
-                        {msg.validation_status}
-                      </span>
-                    </div>
+        <div className="agent-scroll">
+          <div role="log" aria-label={en ? 'Conversation' : '规划对话'} className="grid gap-3">
+            {session?.messages.map((msg: AgentMessage, index: number) => {
+              const user = msg.role === 'user'
+              const last = index === session.messages.length - 1
+              return (
+                <div key={index} ref={last ? latestRef : null} className={user ? 'chat-bubble chat-user' : 'chat-bubble'}>
+                  {!user && msg.validation_status && (
+                    <span className="agent-tag mb-2" data-tone={
+                      msg.validation_status === 'Invalid' ? 'conflict'
+                        : msg.validation_status === 'Valid against evidence' ? 'review' : 'collecting'
+                    }>{msg.validation_status}</span>
                   )}
-
-                  {!isUser && msg.breakdown && (
-                    <div className="mb-3 rounded-xl bg-[#142326] p-3.5 text-xs text-[#e6f1ef]">
-                      <div className="flex items-center justify-between border-b border-white/10 pb-2">
-                        <span className="font-semibold text-[#9dc7bf]">Budget vs Estimate</span>
-                        <span className="rounded bg-[#8f2632] px-2 py-0.5 font-bold text-white">
-                          Over by {formatAmount(msg.breakdown.over_by, msg.breakdown.currency)}
-                        </span>
-                      </div>
-                      <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1.5 tabular-nums">
-                        <dt className="text-[#9bb8b3]">Confirmed budget</dt>
-                        <dd className="text-right font-semibold">{formatAmount(msg.breakdown.confirmed_budget, msg.breakdown.currency)}</dd>
-                        <dt className="text-[#9bb8b3]">Estimated total</dt>
-                        <dd className="text-right font-bold text-[#ffb4bd]">{formatAmount(msg.breakdown.grand_total, msg.breakdown.currency)}</dd>
-                        <dt className="text-[#9bb8b3]">Flights</dt>
-                        <dd className="text-right">{formatAmount(msg.breakdown.flight_cost, msg.breakdown.currency)}</dd>
-                        <dt className="text-[#9bb8b3]">Meals &amp; contingency</dt>
-                        <dd className="text-right">{formatAmount(msg.breakdown.meals_and_contingency, msg.breakdown.currency)}</dd>
-                        <dt className="text-[#9bb8b3]">Left for {msg.breakdown.nights} night(s)</dt>
-                        <dd className="text-right font-semibold text-[#ffe08a]">{formatAmount(msg.breakdown.remaining_for_lodging, msg.breakdown.currency)}</dd>
-                      </dl>
-                    </div>
+                  {!user && msg.breakdown && <BudgetPanel costs={msg.breakdown} en={en} />}
+                  {renderFormattedText(msg.content)}
+                  {!!msg.warnings?.length && (
+                    <p className="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-950">{msg.warnings.join(' ')}</p>
                   )}
-
-                  <div className={isUser ? 'text-white' : 'text-[#1c3335]'}>
-                    {renderFormattedText(msg.content)}
-                  </div>
-
-                  {msg.warnings && msg.warnings.length > 0 && (
-                    <p className="mt-2 rounded-md bg-[#fff8e1] px-2.5 py-1.5 text-xs text-[#5c4300]">
-                      {msg.warnings.join(' ')}
-                    </p>
-                  )}
-
-                  {!isUser && isLast && msg.options && msg.options.length > 0 && (
-                    <div className="mt-3 grid gap-1.5">
-                      {msg.options.map(opt => (
-                        <button
-                          key={`${opt.id}-${opt.label}`}
-                          type="button"
-                          disabled={busy}
-                          onClick={() => void handleOptionClick(opt)}
-                          className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-left text-xs font-semibold transition-colors ${
-                            opt.kind === 'accept' || opt.kind === 'plan'
-                              ? 'border-[#086053] bg-[#086053] text-white hover:bg-[#0a7464]'
-                              : 'border-[#c6d8d3] bg-[#f5faf8] text-[#123230] hover:border-[#086053] hover:bg-[#e7f3ef]'
-                          }`}
-                        >
-                          <span aria-hidden="true">{opt.icon}</span>
-                          <span>{isTripEditor && mode === 'collect_missing' && opt.kind === 'plan'
-                            ? '回到表单确认' : opt.label}</span>
-                        </button>
-                      ))}
+                  {!user && last && !!msg.options?.length && (
+                    <div className="agent-options">
+                      {msg.options.map(opt => {
+                        const Icon = OPTION_ICONS[opt.id]
+                        const primary = opt.kind === 'plan' || opt.kind === 'accept'
+                        return (
+                          <button key={`${opt.id}-${opt.label}`} type="button" disabled={busy}
+                            onClick={() => void handleOptionClick(opt)}
+                            className={primary ? 'chat-primary' : 'agent-choice'}>
+                            {Icon && <Icon size={16} aria-hidden />}
+                            {isTripEditor && collecting && opt.kind === 'plan'
+                              ? (en ? 'Review in form' : '回到表单确认') : opt.label}
+                          </button>
+                        )
+                      })}
                     </div>
                   )}
                 </div>
-              </div>
-            )
-          })}
+              )
+            })}
+          </div>
 
           {inlineMode === 'budget' && session && (
-            <form onSubmit={submitInlineBudget} className="rounded-xl border-2 border-[#086053] bg-white p-3.5 shadow-sm">
-              <label htmlFor="agent-new-budget" className="block text-xs font-bold text-[#0f3834]">
-                {session.language === 'zh' ? `输入新预算 (${session.draft.currency ?? 'CNY'})` : `New budget (${session.draft.currency ?? 'CNY'})`}
+            <form onSubmit={submitInlineBudget} className="agent-adjust">
+              <label htmlFor="agent-new-budget">
+                {en ? 'New budget' : '输入新预算'} ({session.draft.currency ?? 'CNY'})
               </label>
-              <div className="mt-2 flex gap-2">
-                <input
-                  id="agent-new-budget"
-                  type="text"
-                  inputMode="decimal"
-                  value={budgetDraft}
-                  onChange={e => setBudgetDraft(e.target.value)}
-                  className="min-w-0 flex-1 rounded-lg border border-[#7c948e] px-3 py-1.5 text-sm"
-                  autoFocus
-                />
-                <button type="submit" disabled={busy} className="rounded-lg bg-[#086053] px-3.5 py-1.5 text-xs font-bold text-white">
-                  {session.language === 'zh' ? '确认并重规划' : 'Apply & replan'}
-                </button>
-                <button type="button" onClick={() => setInlineMode(null)} className="rounded-lg border border-[#9ab0aa] px-2.5 py-1.5 text-xs">
-                  ✕
-                </button>
+              <input id="agent-new-budget" type="text" inputMode="decimal" value={budgetDraft}
+                onChange={e => setBudgetDraft(e.target.value)} autoFocus required />
+              <div className="agent-options">
+                <button type="button" onClick={() => setInlineMode(null)} className="agent-choice">{cancelLabel}</button>
+                <button type="submit" disabled={busy || !budgetDraft.trim()} className="chat-primary">{submitLabel}</button>
               </div>
             </form>
           )}
 
           {inlineMode === 'dates' && session && (
-            <form onSubmit={submitInlineDates} className="rounded-xl border-2 border-[#086053] bg-white p-3.5 shadow-sm">
-              <p className="text-xs font-bold text-[#0f3834]">
-                {session.language === 'zh' ? '选择新的出行日期（1–7 天）' : 'Choose new travel dates (1–7 days)'}
-              </p>
-              <div className="mt-2 grid grid-cols-2 gap-2">
-                <input
-                  type="date"
-                  aria-label="Start date"
-                  value={startDateDraft}
-                  onChange={e => setStartDateDraft(e.target.value)}
-                  className="rounded-lg border border-[#7c948e] px-2.5 py-1.5 text-xs"
-                />
-                <input
-                  type="date"
-                  aria-label="End date"
-                  min={startDateDraft || undefined}
-                  value={endDateDraft}
-                  onChange={e => setEndDateDraft(e.target.value)}
-                  className="rounded-lg border border-[#7c948e] px-2.5 py-1.5 text-xs"
-                />
+            <form onSubmit={submitInlineDates} className="agent-adjust">
+              <p>{en ? 'Choose new travel dates (1–7 days)' : '选择新的出行日期（1–7 天）'}</p>
+              <div className="agent-dates">
+                <label>
+                  {en ? 'Start date' : '出发日期'}
+                  <input type="date" value={startDateDraft} required autoFocus onChange={e => setStartDateDraft(e.target.value)} />
+                </label>
+                <label>
+                  {en ? 'End date' : '返程日期'}
+                  <input type="date" value={endDateDraft} min={startDateDraft || undefined} required
+                    onChange={e => setEndDateDraft(e.target.value)} />
+                </label>
               </div>
-              <div className="mt-2.5 flex justify-end gap-2">
-                <button type="button" onClick={() => setInlineMode(null)} className="rounded-lg border border-[#9ab0aa] px-3 py-1 text-xs">
-                  {session.language === 'zh' ? '取消' : 'Cancel'}
-                </button>
-                <button type="submit" disabled={busy} className="rounded-lg bg-[#086053] px-3.5 py-1 text-xs font-bold text-white">
-                  {session.language === 'zh' ? '确认并重规划' : 'Apply & replan'}
-                </button>
+              <div className="agent-options">
+                <button type="button" onClick={() => setInlineMode(null)} className="agent-choice">{cancelLabel}</button>
+                <button type="submit" disabled={busy || !startDateDraft || !endDateDraft} className="chat-primary">{submitLabel}</button>
               </div>
             </form>
           )}
 
           {busy && (
-            <div role="status" className="inline-flex items-center gap-2 rounded-xl border border-[#cde0da] bg-white px-3.5 py-2.5 text-xs font-medium text-[#07564c]">
-              <span className="size-2 animate-pulse rounded-full bg-[#086053]" aria-hidden="true" />
-              <span>{busyLabel || 'Working…'}</span>
+            <div role="status" className="flex items-center gap-2 py-2 text-sm font-semibold text-(--blue)">
+              <LoaderCircle size={17} className="motion-safe:animate-spin" aria-hidden />
+              {busyLabel || 'Working…'}
             </div>
           )}
-
-          {error && (
-            <p role="alert" className="rounded-xl border border-[#d68c95] bg-[#fdf1f2] px-3.5 py-2.5 text-xs font-semibold text-[#8f2632]">
-              {error}
-            </p>
-          )}
-
+          {error && <p role="alert" className="chat-error">{error}</p>}
           <div ref={endRef} />
         </div>
 
-        {/* Footer Composer + Prominent "稍后补充" button */}
-        <form onSubmit={handleSendText} className="border-t border-[#d4e0dc] bg-white p-3.5">
-          <div className="flex items-end gap-2">
-            <label htmlFor="agent-chat-input" className="sr-only">补充信息或修改要求</label>
-            <textarea
-              ref={inputRef}
-              id="agent-chat-input"
-              rows={2}
-              value={inputText}
-              disabled={busy}
-              onChange={e => setInputText(e.target.value)}
-              onKeyDown={handleTextareaKeyDown}
-              placeholder={
-                mode === 'collect_missing'
-                  ? '直接在这里输入缺失信息（例如：2027-01-18 到 2027-01-22，预算 40000 元）…'
-                  : '输入修改意见或选择上方调整项…'
-              }
-              className="min-w-0 flex-1 resize-none rounded-xl border border-[#8ca09a] bg-[#f9fbfa] px-3 py-2 text-sm text-[#162a2c] focus:border-[#086053] focus:bg-white"
-            />
-            <button
-              type="submit"
-              disabled={busy || !inputText.trim()}
-              className="rounded-xl bg-[#086053] px-4 py-2.5 text-sm font-bold text-white shadow-xs hover:bg-[#0a7464] disabled:opacity-50"
-            >
-              发送
+        <form onSubmit={handleSendText} className="agent-compose">
+          <div className="flex items-center gap-2">
+            <label htmlFor="agent-chat-input" className="sr-only">{en ? 'Add or change details' : '补充信息或修改要求'}</label>
+            <textarea ref={inputRef} id="agent-chat-input" rows={2} value={inputText}
+              disabled={busy || !session} onChange={e => setInputText(e.target.value)} onKeyDown={handleTextareaKeyDown}
+              placeholder={collecting
+                ? (en ? 'Add your dates, budget or other details…' : '补充日期、预算或其他需求…')
+                : (en ? 'Describe a change or choose an option above…' : '输入修改意见或选择上方调整项…')} />
+            <button type="submit" disabled={busy || !session || !inputText.trim()} className="chat-primary">
+              <Send size={17} aria-hidden />{en ? 'Send' : '发送'}
             </button>
           </div>
-          <div className="mt-2.5 flex items-center justify-between gap-2 text-xs text-[#4a5e5a]">
+          <div className="agent-hint">
             <span>
-              {mode === 'collect_missing'
-                ? '补充内容会自动同步到下方表单'
-                : '调整后将保留你已确认的固定日程'}
+              {synced ? <CircleCheck size={15} aria-hidden /> : <Info size={15} aria-hidden />}
+              {synced
+                ? (en ? 'Synced to your form' : '已同步至下方表单')
+                : collecting
+                  ? (en ? 'Your replies fill in the form.' : '补充内容会自动同步到下方表单')
+                  : (en ? 'Locked events will be kept.' : '调整后将保留已确认的固定日程')}
             </span>
-            <button
-              type="button"
-              onClick={handleDeferClose}
-              className="rounded-lg border border-[#8ca09a] bg-[#f5f8f7] px-3 py-1.5 font-semibold text-[#233d3b] hover:border-[#086053] hover:bg-[#eaf3f0]"
-            >
-              {mode === 'collect_missing' ? '稍后补充（在下方表单填写）' : deferLabel}
-            </button>
+            <button type="button" onClick={handleDeferClose}>{deferLabel}</button>
           </div>
         </form>
       </div>
-    </div>
+    </dialog>
   )
 }
