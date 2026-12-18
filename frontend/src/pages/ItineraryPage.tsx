@@ -28,6 +28,14 @@ const MOCK_VERSION_IDS: Record<MockCase, string> = {
 
 const QUICK_PREFS = ['direct flight', 'morning flight', 'shorter commute', 'lower hotel tier', '2 photo spots', 'subway from hotel']
 
+function flightQuoteLabel(evidence: Version['evidence']): string {
+  const fares = evidence.filter(s => s.category === 'transport')
+  const providers = fares.map(s => s.payload.provider).filter((p): p is string => typeof p === 'string' && !!p)
+  const label = fares.some(s => s.payload.round_trip === true) ? 'Round-trip fare'
+    : fares.length === 2 ? 'Two one-way fares' : 'Flight quote'
+  return providers.length ? label + ' from ' + [...new Set(providers)].join(' and ') : label
+}
+
 function sourceChipLabel(src: Version['evidence'][number]): string {
   if (src.source_id.length <= 22 && !src.source_id.includes('|')) {
     return `${src.source_id} · ${src.mode}`
@@ -260,7 +268,7 @@ export default function ItineraryPage({ accountId }: { accountId: string }) {
       </header>
 
       {version.validation.ai_assisted !== undefined && <p className="text-sm text-[var(--muted)]">
-        Live flight quotes from Google Flights via SerpApi · {version.validation.ai_assisted ? 'Selected with DeepSeek' : 'Lowest combined fare'}
+        {flightQuoteLabel(version.evidence)} · {version.validation.ai_assisted ? 'Selected with DeepSeek' : 'Lowest available total'}
       </p>}
       {(version.validation.day_ideas?.length ?? 0) > 0 && <section className="st-card result-panel">
         <h2><Sparkles size={20} aria-hidden="true" /> Suggested activities · DeepSeek</h2>

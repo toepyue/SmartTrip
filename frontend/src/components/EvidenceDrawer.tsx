@@ -29,7 +29,7 @@ const FIELD_LABEL: Record<string, string> = {
   walk_minutes: 'Walking (min)', road_minutes: 'Road driving (min)',
   airport_exit_minutes: 'Airport exit buffer (min)',
   method: 'Estimation method', estimated: 'Estimated', disclaimer: 'Note',
-  rate: 'Exchange rate', provider: 'Provider',
+  rate: 'Exchange rate', provider: 'Provider', segments: 'Flight segments',
 }
 
 function formatInstant(utc: string, tz: string) {
@@ -42,6 +42,12 @@ function formatValue(key: string, value: unknown, tz: string): string {
   if (value === null || value === undefined) return '—'
   if (typeof value === 'string' && key.endsWith('_utc')) return formatInstant(value, tz)
   if (typeof value === 'boolean') return value ? 'Yes' : 'No'
+  if (key === 'segments' && Array.isArray(value)) {
+    return value.map(leg => leg?.origin && leg?.destination
+      ? [leg.airline, leg.flight_number, leg.origin + ' → ' + leg.destination].filter(Boolean).join(' ')
+      : 'Details unavailable'
+    ).join(' · ')
+  }
   if (Array.isArray(value)) return value.join(', ')
   if (typeof value === 'object') return JSON.stringify(value)
   return String(value)

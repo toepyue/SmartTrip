@@ -44,7 +44,7 @@ npm run build   # 生产构建
 
 登录后打开 **Flight chat**，助手使用英文回复，支持中文和英文输入。用一句话告诉旅行规划助手你的需求，例如「下个月 18 日从上海去纽约，22 日返回，优先便宜的航班」。助手会追问缺少的信息，自动查找两个方向的实时航班，按直飞、往返机票预算或中转偏好筛选，再由 DeepSeek 从已核实的组合中选择行程。发送时页面会说明需求将交给 DeepSeek 处理。结果页展示每段航班、当地时间、人民币报价及观测时间。
 
-服务端环境变量为 `SERPAPI_API_KEY` 和 `DEEPSEEK_API_KEY`，可选 `DEEPSEEK_MODEL`（默认 `deepseek-flash`）。运行服务的进程读取这些变量。密钥只配置在后端。实时航班入口只查询报价；东京的住宿、路线、缩短通勤演示在 `/trips/demo`。本地仅前端演示可设置 `VITE_USE_MOCK=true`。
+Flight chat 需要 `DEEPSEEK_API_KEY`，可选 `DEEPSEEK_MODEL`（默认 `deepseek-flash`）。航班数据优先使用已配置的 SerpApi（`SERPAPI_API_KEY`）查询两张单程票。没有配置 SerpApi 时，开启 `SMARTTRIP_LIVE=1` 并设置 `IGNAV_API_KEY` 即可查询 Ignav 往返票，无需酒店密钥。往返报价只计一次，外币按实时汇率折算人民币后参与比价。所有密钥仅配置在后端。实时航班入口只查询报价；东京的住宿、路线、缩短通勤演示在 `/trips/demo`。本地仅前端演示可设置 `VITE_USE_MOCK=true`。
 
 ## 个人账号
 

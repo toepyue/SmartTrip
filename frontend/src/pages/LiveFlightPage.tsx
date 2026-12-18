@@ -111,7 +111,7 @@ export default function LiveFlightPage() {
             {error} <Link to="/trips/new">Plan a trip with flights and hotels</Link>
           </p>}
           <footer>
-            <p id="flight-source">Your message goes to DeepSeek. Google Flights via SerpApi provides two one-way fares in CNY.</p>
+            <p id="flight-source">DeepSeek reads your message. We send your route and dates to a flight provider and show the total in CNY.</p>
             <button disabled={pending || !message.trim()} className="chat-primary">
               {pending ? <LoaderCircle size={17} className="motion-safe:animate-spin" aria-hidden /> : <Send size={17} aria-hidden />}
               {pending ? 'Planning…' : 'Send message'}

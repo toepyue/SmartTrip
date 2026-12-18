@@ -8,7 +8,11 @@ from fastapi.testclient import TestClient
 
 from app import main
 from app.adapters import live_flights as supplier
+from app.adapters.base import envelope, format_utc, live_clock
+from app.adapters.live.fx_live_adapter import LiveFxAdapter
+from app.adapters.live.ignav_adapter import IgnavAdapter
 from app.agent import llm_planner
+from app.agent.state import Fx
 
 
 def flight(start, origin="PVG", destination="JFK", number="XX200", price=3800):
@@ -21,7 +25,10 @@ def flight(start, origin="PVG", destination="JFK", number="XX200", price=3800):
 
 
 @pytest.fixture
-def client(database):
+def client(database, monkeypatch):
+    # Never select a developer's live credentials during these tests.
+    monkeypatch.delenv("IGNAV_API_KEY", raising=False)
+    monkeypatch.delenv("SERPAPI_API_KEY", raising=False)
     with TestClient(main.app) as conn:
         conn.post("/api/v1/auth/register", json={"username": "FlightTest", "password": "flight-test-password"}).raise_for_status()
         yield conn
@@ -92,8 +99,9 @@ def test_no_consent_skips_model(client, travel, monkeypatch):
 
 
 def test_no_flights_is_distinct_from_missing_key(client, travel, monkeypatch):
-    monkeypatch.delenv("SERPAPI_API_KEY", raising=False)
-    assert request_plan(client, travel).json()["error"]["code"] == "FLIGHTS_NOT_CONFIGURED"
+    monkeypatch.setenv("SMARTTRIP_LIVE", "1")
+    unavailable = request_plan(client, travel)
+    assert unavailable.status_code == 503 and unavailable.json()["error"]["code"] == "FLIGHTS_NOT_CONFIGURED"
     stub_search(monkeypatch, results=[])
     response = request_plan(client, travel)
     assert response.status_code == 422 and response.json()["error"]["code"] == "NO_OUTBOUND_FLIGHTS"
@@ -217,3 +225,132 @@ def test_agent_rejects_suggestion_on_return_day(client, travel, monkeypatch):
         "pair": 0, "ideas": [{"day": travel["end_date"], "activity": "Visit a museum"}]}))
     result = request_plan(client, {**travel, "model_consent": True})
     assert result.status_code == 502 and result.json()["error"]["code"] == "INVALID_MODEL_PLAN"
+
+
+def ignav_pair(travel, carrier, amount, currency="CNY"):
+    start, end = (date.fromisoformat(travel[key]) for key in ("start_date", "end_date"))
+
+    def leg(origin, destination, number, departure, arrival):
+        return {"segments": [{
+            "departure_airport": origin, "arrival_airport": destination,
+            "departure_time_utc": departure, "arrival_time_utc": arrival,
+            "operating_carrier_name": "Test Airways", "marketing_carrier_code": carrier,
+            "flight_number": carrier + number, "duration_minutes": 900,
+        }]}
+
+    # Both UTC departures fall on different dates than their local airport dates.
+    return {
+        "ignav_id": carrier + "-roundtrip", "cabin_class": "economy",
+        "price": {"amount": amount, "currency": currency, "status": "available"},
+        "outbound": leg("PVG", "JFK", "123", f"{start - timedelta(days=1)}T17:00:00Z", f"{start}T08:00:00Z"),
+        "inbound": leg("JFK", "PVG", "456", f"{end + timedelta(days=1)}T01:00:00Z", f"{end + timedelta(days=1)}T16:00:00Z"),
+    }
+
+
+def stub_ignav(monkeypatch, rows):
+    calls = []
+    monkeypatch.setenv("SMARTTRIP_LIVE", "1")
+    monkeypatch.setenv("IGNAV_API_KEY", "test-ignav-only")
+    monkeypatch.delenv("HOTELBEDS_API_KEY", raising=False)
+
+    def post(self, path, body):
+        assert path == "/fares/round-trip"
+        calls.append(body)
+        return {"itineraries": rows, "observed_at": format_utc(live_clock())}
+
+    monkeypatch.setattr(IgnavAdapter, "_post", post)
+    monkeypatch.setattr(LiveFxAdapter, "rates", lambda *_: pytest.fail("Unexpected FX request"))
+    monkeypatch.setattr(supplier, "provider_json", lambda *_: pytest.fail("Unexpected SerpApi request"))
+    return calls
+
+
+def test_chat_ignav_lowest_fare_keeps_both_legs_of_the_same_quote(client, monkeypatch):
+    start = (date.today().replace(day=1) + timedelta(days=32)).replace(day=18)
+    travel = {"origin": "Shanghai", "destination": "New York", "start_date": str(start),
+              "end_date": str(start.replace(day=22))}
+    calls = stub_ignav(monkeypatch, [ignav_pair(travel, "AA", 9100), ignav_pair(travel, "MU", 7300)])
+    text = ("Find the lowest fare from Shanghai to New York next month, leaving on the 18th "
+            "and returning on the 22nd.")
+    monkeypatch.setattr("app.agent.flight_intent.ask_deepseek",
+                        lambda *_: json.dumps({**travel, "preference": "lowest_fare"}))
+
+    def choose(_, payload):
+        assert len(payload["pairs"]) == 1
+        assert [leg[0] for leg in payload["pairs"][0]["flights"]] == ["MU123", "MU456"]
+        return json.dumps({"pair": 0, "ideas": []})
+
+    monkeypatch.setattr(llm_planner, "ask_deepseek", choose)
+    key = str(uuid4())
+    result = agent_turn(client, text, key=key).raise_for_status().json()
+    assert result["kind"] == "planned"
+    assert agent_turn(client, text, key=key).json() == result
+    run = client.get(f"/api/v1/trips/{result['trip_id']}/runs/{result['run_id']}").raise_for_status().json()
+    assert run["external_calls_count"] == 1 and run["model_calls_count"] == 2
+    assert len(calls) == 1
+    assert calls[0]["origin"] in {"PVG", "SHA"} and calls[0]["destination"] in {"NYC", "JFK"}
+    assert (calls[0]["departure_date"], calls[0]["return_date"]) == (travel["start_date"], travel["end_date"])
+    path = f"/api/v1/trips/{result['trip_id']}/versions/{result['version_id']}"
+    version = client.get(path).raise_for_status().json()
+    quote, = [s for s in version["evidence"] if s["category"] == "transport"]
+    assert (quote["mode"], quote["source_id"], quote["payload"]["provider"]) == ("LIVE", "RoundTrip", "Ignav")
+    assert [s["flight_number"] for s in quote["payload"]["segments"]] == ["MU123", "MU456"]
+    assert version["validation"]["budget"]["grand_total"] == "7300.00"
+    assert len({item["item_id"] for item in version["items"]}) == 4
+    assert all("RoundTrip" in item["evidence_ids"] for item in version["items"])
+    assert "test-ignav-only" not in json.dumps(version)
+    assert client.post(path + "/accept", json={"base_version_id": None}, headers={"Idempotency-Key": str(uuid4())}).is_success
+    exported = client.get(path + "/export?format=html").raise_for_status().text
+    assert "Ignav" in exported and "SerpApi" not in exported
+
+
+@pytest.mark.parametrize("defect", ["missing_return", "wrong_date", "wrong_airport"])
+def test_ignav_unverifiable_roundtrip_never_saved(client, travel, monkeypatch, defect):
+    row = ignav_pair(travel, "MU", 7300)
+    if defect == "missing_return":
+        del row["inbound"]
+    elif defect == "wrong_date":
+        row["inbound"]["segments"][0]["departure_time_utc"] = travel["end_date"] + "T01:00:00Z"
+    else:
+        row["inbound"]["segments"][0]["arrival_airport"] = "NRT"
+    stub_ignav(monkeypatch, [row])
+    assert request_plan(client, travel).status_code in (422, 502)
+    assert client.get("/api/v1/trips").json() == []
+
+
+def test_ignav_applies_cny_cap_after_converting_a_single_usd_quote(client, travel, monkeypatch):
+    stub_ignav(monkeypatch, [ignav_pair(travel, "MU", 875.50, "USD")])
+    rate = Fx(**envelope("FX-USD-CNY", "fx", live_clock(), mode="LIVE"),
+              from_="USD", to="CNY", rate="7", raw={"from": "USD", "to": "CNY", "rate": "7"})
+    base = Fx(**envelope("FX-BASE", "fx", live_clock(), mode="LIVE"), from_="CNY", to="CNY", rate="1")
+    monkeypatch.setattr(LiveFxAdapter, "rates", lambda *args, **kwargs: [base, rate])
+    monkeypatch.setattr("app.agent.flight_intent.ask_deepseek",
+                        lambda *_: json.dumps({**travel, "fare_limit_cny": 6128}))
+    monkeypatch.setattr(llm_planner, "ask_deepseek", lambda *_: pytest.fail("No quotes meet the budget"))
+    result = agent_turn(client, "Keep round-trip fares under CNY 6128").raise_for_status().json()
+    assert result["kind"] == "clarification" and client.get("/api/v1/trips").json() == []
+    saved = request_plan(client, travel).raise_for_status().json()
+    version = client.get(f"/api/v1/trips/{saved['trip_id']}/versions/{saved['version_id']}").raise_for_status().json()
+    assert version["validation"]["budget"]["grand_total"] == "6128.50"
+    assert any(s["category"] == "fx" for s in version["evidence"])
+    quote = next(s["payload"] for s in version["evidence"] if s["category"] == "transport")
+    assert quote["currency"] == "USD" and quote["price"] == "875.50"
+
+
+def test_ignav_never_treats_usd_as_cny_without_fx(client, travel, monkeypatch):
+    stub_ignav(monkeypatch, [ignav_pair(travel, "MU", 940, "USD")])
+    monkeypatch.setattr(LiveFxAdapter, "rates", lambda self: [])
+    response = request_plan(client, travel)
+    assert response.status_code == 503 and response.json()["error"]["code"] == "UNKNOWN_FX"
+    assert client.get("/api/v1/trips").json() == []
+
+
+def test_ignav_uses_carrier_prefix_and_skips_broken_connections(client, travel, monkeypatch):
+    invalid = ignav_pair(travel, "MU", 6000)
+    invalid["outbound"]["segments"].append(invalid["outbound"]["segments"][0].copy())
+    valid = ignav_pair(travel, "AA", 8800)
+    valid["outbound"]["segments"][0]["flight_number"] = 123
+    stub_ignav(monkeypatch, [invalid, valid])
+    saved = request_plan(client, travel).raise_for_status().json()
+    version = client.get(f"/api/v1/trips/{saved['trip_id']}/versions/{saved['version_id']}").raise_for_status().json()
+    assert version["validation"]["budget"]["grand_total"] == "8800.00"
+    assert "AA123" in version["items"][0]["title"]

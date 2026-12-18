@@ -99,8 +99,9 @@ def _run(body: FlightRequest | AgentTurn, db, user_id: str, key: UUID):
             options = details.model_dump(include={"preference", "nonstop_only", "fare_limit_cny"})
             body = FlightRequest(**details.model_dump(exclude=set(options)), model_consent=True)
         try:
-            draft, zone = plan_flights(body.origin, body.destination, body.start_date, body.end_date,
-                                       body.model_consent, **options)
+            draft, zone, external_calls = plan_flights(
+                body.origin, body.destination, body.start_date, body.end_date, body.model_consent, **options
+            )
         except ProviderError as exc:
             if agent and exc.status == 422:
                 return {"question": str(exc), "context": details.model_dump(mode="json")}
@@ -118,7 +119,7 @@ def _run(body: FlightRequest | AgentTurn, db, user_id: str, key: UUID):
         trip.current_input_version_id = input_row.id
         run = AgentRun(trip_id=trip_id, input_version_id=input_row.id, status="Running",
                        planner_mode="live_flights_ai" if body.model_consent else "live_flights",
-                       external_calls_count=2, model_calls_count=int(body.model_consent) + int(agent),
+                       external_calls_count=external_calls, model_calls_count=int(body.model_consent) + int(agent),
                        tool_logs_json=[{"request_hash": fingerprint}])
         db.add(run)
         db.flush()

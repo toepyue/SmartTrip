@@ -38,7 +38,13 @@ def render_html(version: dict[str, Any], trip_title: str) -> str:
     tz = items[0]["tz"] if items else "UTC"
 
     live = any(s["mode"] == "LIVE" for s in version["evidence"])
-    notice = "LIVE · Google Flights via SerpApi. Fares are quotes. Nothing has been booked." if live else "MOCK · Demo data only — nothing has been booked or charged."
+    if live:
+        providers = {s["payload"].get("provider") for s in version["evidence"]
+                     if s["category"] == "transport" and s.get("payload")}
+        name = ", ".join(sorted(p for p in providers if p))
+        notice = f"LIVE · {escape(name) + '. ' if name else ''}Fares are quotes. Nothing has been booked."
+    else:
+        notice = "MOCK · Demo data only — nothing has been booked or charged."
     days: dict[str, list[str]] = {}
     for item in items:
         start, end = _local(item["start_utc"], item["tz"]), _local(item["end_utc"], item["tz"])

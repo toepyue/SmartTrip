@@ -95,6 +95,14 @@ class IgnavAdapter:
         market: str | None = None,
         limit: int = MAX_PER_CATEGORY,
     ) -> list[Transport]:
+        data = self.round_trip_data(origin, destination, departure_date, return_date, cabin_class, market)
+        return self._to_transports(data, limit=limit)
+
+    def round_trip_data(
+        self, origin: str, destination: str, departure_date: str, return_date: str,
+        cabin_class: str = "economy", market: str | None = None,
+    ) -> dict:
+        """Keep segments and paired fares intact for Flight Chat before summary conversion."""
         body: dict = {
             "origin": resolve_airport(origin),
             "destination": resolve_airport(destination),
@@ -104,7 +112,7 @@ class IgnavAdapter:
         }
         if market:
             body["market"] = market
-        return self._to_transports(self._post("/fares/round-trip", body), limit=limit)
+        return self._post("/fares/round-trip", body)
 
     def booking_link(self, ignav_id: str) -> str | None:
         """用 ``ignav_id`` 取首个购票跳转链接；无可用链接返回 None（不抛）。"""

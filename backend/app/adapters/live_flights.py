@@ -95,6 +95,7 @@ class Offer:
     segments: list[dict]
     observed_at: datetime
     search_id: str
+    currency: str = "CNY"
 
     @property
     def departure(self) -> str:
@@ -135,9 +136,9 @@ def _offer(row, origins, destinations, day, observed, search_id):
 
 
 def search_fares(origins: tuple[str, ...], destinations: tuple[str, ...], day: date) -> list[Offer]:
-    key = os.getenv("SERPAPI_API_KEY")
+    key = os.getenv("SERPAPI_API_KEY", "").strip()
     if not key:
-        raise ProviderError("FLIGHTS_NOT_CONFIGURED", "Live flight search is awaiting the server's SerpApi key.")
+        raise ProviderError("FLIGHTS_NOT_CONFIGURED", "Live flight search is currently unavailable. Please contact the site administrator.")
     query = urlencode(dict(engine="google_flights", type=2, departure_id=",".join(origins),
                            arrival_id=",".join(destinations), outbound_date=day.isoformat(), currency="CNY",
                            adults=1, hl="en", no_cache="true", api_key=key))
