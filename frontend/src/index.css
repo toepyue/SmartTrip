@@ -107,7 +107,10 @@ a:hover { text-decoration: underline; }
 }
 .nav-shell nav a { padding: .68rem 1rem; white-space: nowrap; }
 .nav-shell nav a:hover, .sign-out:hover { background: #f4f7fd; text-decoration: none; }
-.nav-shell nav a.active { color: #154ece; background: var(--wash); }
+.nav-shell nav a.active { color: #2160f0; background: var(--wash); }
+.nav-shell nav a svg, .nav-shell nav a svg > * { transition: fill .18s, stroke .18s; }
+.nav-shell nav a.active svg { fill: currentColor; }
+.nav-shell nav a.active svg > :not(:first-child) { stroke: var(--wash); }
 .profile { margin-left: auto; color: var(--ink); min-width: 0; }
 .profile .avatar {
   flex-shrink: 0;
