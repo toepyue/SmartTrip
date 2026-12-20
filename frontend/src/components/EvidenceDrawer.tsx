@@ -1,6 +1,7 @@
 import { X } from 'lucide-react'
 import { useEffect, useRef } from 'react'
 import type { Source } from '../types/smarttrip'
+import type { MouseEvent } from 'react'
 
 const CATEGORY: Record<string, string> = {
   transport: 'Transport', lodging: 'Hotel', route: 'Route', weather: 'Weather', fx: 'Exchange rate', calendar: 'Calendar',
@@ -53,24 +54,34 @@ function formatValue(key: string, value: unknown, tz: string): string {
   return String(value)
 }
 
-export default function EvidenceDrawer({ sourceId, source, tz, onClose }: {
+export default function EvidenceDrawer({ sourceId: requestedId, source: requestedSource, tz, onClose }: {
   sourceId: string | null; source: Source | undefined; tz: string; onClose: () => void
 }) {
   const ref = useRef<HTMLDialogElement>(null)
+  const lastRef = useRef<{ id: string; source: Source | undefined } | null>(null)
+  if (requestedId) lastRef.current = { id: requestedId, source: requestedSource }
+  const sourceId = requestedId ?? lastRef.current?.id ?? null
+  const source = requestedId ? requestedSource : lastRef.current?.source
 
   useEffect(() => {
     const dialog = ref.current
     if (!dialog) return
-    if (sourceId && !dialog.open) dialog.showModal()
-    if (!sourceId && dialog.open) dialog.close()
-  }, [sourceId])
+    if (requestedId && !dialog.open) dialog.showModal()
+    if (!requestedId && dialog.open) dialog.close()
+  }, [requestedId])
+
+  function closeOnOutsideClick(e: MouseEvent<HTMLDialogElement>) {
+    const box = e.currentTarget.getBoundingClientRect()
+    const inside = e.clientX >= box.left && e.clientX <= box.right && e.clientY >= box.top && e.clientY <= box.bottom
+    if (!inside) e.currentTarget.close()
+  }
 
   const steps = Array.isArray(source?.payload?.steps)
     ? (source?.payload?.steps as unknown[]).map(String).filter(Boolean)
     : []
 
-  return <dialog ref={ref} onClose={onClose} aria-labelledby="evidence-title"
-    className="evidence-drawer m-0 ml-auto h-full max-h-none w-full max-w-md bg-white p-0 shadow-2xl backdrop:bg-[#091833]/45">
+  return <dialog ref={ref} onClose={onClose} onClick={closeOnOutsideClick} aria-labelledby="evidence-title"
+    className="evidence-drawer m-0 ml-auto h-full max-h-none w-full max-w-md bg-white p-0 shadow-2xl">
     {sourceId && <div className="grid gap-4 p-6">
       <div className="flex items-start justify-between gap-3 border-b border-[var(--line)] pb-3">
         <div className="min-w-0">

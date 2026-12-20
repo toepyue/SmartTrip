@@ -9,7 +9,7 @@ import {
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import type { FormEvent, MouseEvent, ReactNode } from 'react'
 import { ApiError } from '../api/client'
-import { confirmTrip, createTrip, extractGoal, getSystemMode, setConsent, USE_MOCK } from '../api/trips'
+import { confirmTrip, createTrip, extractGoal, getSystemMode, renameTrip, setConsent, USE_MOCK } from '../api/trips'
 import { MOCK_CASES, startRun, stopRun, waitForRun } from '../api/runs'
 import type { MockCase } from '../api/runs'
 import RunProgressBar from '../components/RunProgressBar'
@@ -350,6 +350,8 @@ function TripEditor({ storageKey, accountId }: { storageKey: string; accountId: 
     try {
       const id = tripId ?? (await createTrip({ raw_goal: form.rawGoal.trim() || null, draft: request })).trip_id
       setTripId(id)
+      const tripName = form.tripName.trim()
+      if (tripName) await renameTrip(id, { title: tripName })
       const result = await confirmTrip(id, request)
       await setConsent(id, { model_consent: form.modelConsent })
       setConfirmed(result)
@@ -489,6 +491,13 @@ function TripEditor({ storageKey, accountId }: { storageKey: string; accountId: 
         <fieldset className="st-card">
           <legend><MapPinned aria-hidden="true" />Trip details</legend>
           <div className="plan-fields">
+            <div className="col-span-full">
+              <Field id="trip_name" label="Trip name (optional)" error={fieldError('trip_name')}
+                hint="Shown in My trips. If empty, the destination is used.">
+                <input {...describe('trip_name', fieldError('trip_name'), true)} className={input} autoComplete="off"
+                  maxLength={80} placeholder="Tokyo client visit" value={form.tripName} onChange={e => update('tripName', e.target.value)} />
+              </Field>
+            </div>
             <Field id="origin" label="From" error={fieldError('origin')}>
               <div className="plan-with-icon">
                 <CircleDot size={17} aria-hidden="true" />

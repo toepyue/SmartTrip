@@ -80,6 +80,21 @@
   border-color: var(--blue);
   background: var(--wash);
 }
+.trip-results .result-source { transition: background-color .15s, border-color .15s, color .15s, transform .12s ease-out; }
+.trip-results .result-source:active { transform: scale(.94); }
+
+.evidence-drawer {
+  translate: 100% 0;
+  transition: translate .28s cubic-bezier(.22, 1, .36, 1), overlay .28s allow-discrete, display .28s allow-discrete;
+}
+.evidence-drawer[open] { translate: 0 0; }
+@starting-style { .evidence-drawer[open] { translate: 100% 0; } }
+.evidence-drawer::backdrop {
+  background-color: rgb(9 24 51 / 0);
+  transition: background-color .28s ease, overlay .28s allow-discrete, display .28s allow-discrete;
+}
+.evidence-drawer[open]::backdrop { background-color: rgb(9 24 51 / .45); }
+@starting-style { .evidence-drawer[open]::backdrop { background-color: rgb(9 24 51 / 0); } }
 .trip-results .result-action.primary,
 .trip-results .preference-chip[aria-pressed="true"] {
   border-color: var(--blue);

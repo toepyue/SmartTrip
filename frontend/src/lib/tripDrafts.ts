@@ -1,4 +1,4 @@
-import { getVersionInput } from '../api/trips'
+import { getTrip, getVersionInput } from '../api/trips'
 import { applyDraft, emptyForm, newEventRow, type TripForm } from './tripValidation'
 
 const prefix = 'smarttrip:draft:v1:'
@@ -57,6 +57,7 @@ export function loadForm(key: string): TripForm | null {
   const form: TripForm = { ...emptyForm, events: [] }
   for (const name of Object.keys(emptyForm) as (keyof TripForm)[]) {
     if (name === 'events' || name === 'demoAck' || name === 'modelConsent') continue
+    if (name === 'tripName' && fields[name] === undefined) continue
     if (typeof fields[name] !== 'string') return null
     if (name === 'currency') {
       const currency = fields.currency
@@ -73,8 +74,12 @@ export function loadForm(key: string): TripForm | null {
 }
 
 export async function restoreVersion(key: string, trip: string, version: string, signal: AbortSignal) {
-  const data = await getVersionInput(trip, version, signal)
+  const [data, summary] = await Promise.all([
+    getVersionInput(trip, version, signal),
+    getTrip(trip, signal).catch(() => null),
+  ])
   const form = applyDraft({ ...emptyForm, rawGoal: data.raw_goal ?? '' }, data)
+  if (summary && summary.title.trim() !== form.destination.trim()) form.tripName = summary.title
   const extra = loadPreferences(key + ':applied')
   if (extra) form.preferences = [...new Set([...data.preferences, ...extra.split(', ')])].join(', ')
   return form
